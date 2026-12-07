@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from AI_log.models import AICallLog, CallStatus
 from game.ai import orchestrator
-from game.ai.orchestrator import pick_speakers, schedule, typing_status
+from game.ai.orchestrator import pick_speakers, schedule, typing_for, typing_status
 from game.engine import advance, create_game, submit_message, submit_vote, submit_wolf_target
 from game.models import Channel, Game, MessageKind, Phase, Role
 from game.services.game_loop import tick
@@ -153,6 +153,52 @@ class DebateTests(OrchestratorTestCase):
         self.assertEqual(speakers[0], ais[3])
         self.assertNotEqual(speakers[1], ais[0])
 
+    def test_speaker_is_typing_while_deciding(self):
+        seen = []
+        real_decide = orchestrator.decide
+
+        def spy(game, player, decision_type, **kwargs):
+            seen.append((player.name, orchestrator.typing(game)))
+            return real_decide(game, player, decision_type, **kwargs)
+
+        with mock.patch.object(orchestrator, "decide", side_effect=spy):
+            schedule(self.game)
+        self.assertTrue(seen)
+        for name, typing in seen:
+            self.assertEqual(typing, [name])
+        self.assertEqual(orchestrator.typing(self.game), [])
+
+    def test_typing_is_cleared_when_the_decision_fails(self):
+        with mock.patch.object(orchestrator, "decide", side_effect=RuntimeError("panne")), \
+                self.assertLogs("game.ai.orchestrator", "ERROR"):
+            schedule(self.game)
+        self.assertEqual(orchestrator.typing(self.game), [])
+
+    def test_typing_is_per_game(self):
+        ai = next(p for p in self.players if not p.is_human)
+        other = create_game("autre-session", "Alexandre")
+        with orchestrator._writing(self.game, ai):
+            self.assertEqual(orchestrator.typing(self.game), [ai.name])
+            self.assertEqual(orchestrator.typing(other), [])
+        self.assertEqual(orchestrator.typing(self.game), [])
+
+    def test_replying_speaker_is_typing_too(self):
+        seen = []
+        real_decide = orchestrator.decide
+
+        def spy(game, player, decision_type, **kwargs):
+            if kwargs.get("reply_to"):
+                seen.append((player.name, orchestrator.typing(game)))
+            return real_decide(game, player, decision_type, **kwargs)
+
+        submit_message(self.game, self.human, "Qui parle ?")
+        with mock.patch.object(orchestrator, "decide", side_effect=spy), \
+                override_settings(AI_DEBATE_MAX_MESSAGES=0):
+            schedule(self.game)
+        self.assertTrue(seen)
+        self.assertTrue(all(typing == [name] for name, typing in seen))
+        self.assertEqual(orchestrator.typing(self.game), [])
+
     def test_dead_players_never_speak(self):
         ais = [p for p in self.players if not p.is_human]
         self.kill(ais[0])
@@ -169,18 +215,27 @@ class DebateTests(OrchestratorTestCase):
 class TypingStatusTests(OrchestratorTestCase):
     def test_typing_status_respects_phase_and_fog_of_war(self):
         self.go_to(Phase.DAY_DEBATE)
+        speaker = next(p for p in self.players if not p.is_human and p.role != Role.WEREWOLF)
         self.assertFalse(typing_status(self.game, self.human))
-        key = f"{self.game.pk}:{self.game.version}:debate-salvo-0"
-        with orchestrator._lock:
-            orchestrator._running.add(key)
-        self.assertTrue(typing_status(self.game, self.human))
+        with orchestrator._writing(self.game, speaker):
+            self.assertTrue(typing_status(self.game, self.human))
+            self.assertEqual(typing_for(self.game, self.human), [speaker.name])
 
         self.go_to(Phase.NIGHT_WOLVES)
-        wolf_key = f"{self.game.pk}:{self.game.version}:wolf-proposal"
-        with orchestrator._lock:
-            orchestrator._running.add(wolf_key)
-        self.assertFalse(typing_status(self.game, self.human))
-        self.assertTrue(typing_status(self.game, self.wolves[0]))
+        partner = next(w for w in self.wolves if not w.is_human)
+        with orchestrator._writing(self.game, partner, Channel.WOLVES):
+            # Un villageois ne doit pas apprendre qu'un loup parle la nuit.
+            self.assertFalse(typing_status(self.game, self.human))
+            self.assertEqual(typing_for(self.game, self.wolves[0]), [partner.name])
+
+    def test_public_writers_are_hidden_at_night_and_wolf_writers_by_day(self):
+        self.go_to(Phase.NIGHT_WOLVES)
+        speaker = next(p for p in self.players if not p.is_human)
+        with orchestrator._writing(self.game, speaker):  # canal public
+            self.assertEqual(typing_for(self.game, self.wolves[0]), [])
+        self.go_to(Phase.DAY_DEBATE)
+        with orchestrator._writing(self.game, speaker, Channel.WOLVES):
+            self.assertEqual(typing_for(self.game, self.human), [])
 
 
 class VoteOrchestrationTests(OrchestratorTestCase):

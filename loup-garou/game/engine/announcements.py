@@ -1,6 +1,10 @@
 """Annonces du Maître du Jeu, publiées dans le canal public."""
 
+import logging
+
 from game.models import Channel, Message, MessageKind, Phase, Role, Winner
+
+logger = logging.getLogger(__name__)
 
 NIGHT_PHASES = (Phase.NIGHT_SEER, Phase.NIGHT_WOLVES, Phase.NIGHT_WITCH)
 
@@ -35,6 +39,25 @@ def death_text(player):
     return f"{player.name} était {ROLE_WITH_ARTICLE[player.role]}."
 
 
+def ai_usage(game):
+    """Bilan des appels IA d'une partie : nombre d'appels, tokens et replis."""
+    calls = game.ai_calls.all()
+    return {
+        "calls": calls.count(),
+        "tokens": calls.total_tokens(),
+        "fallbacks": calls.filter(used_fallback=True).count(),
+    }
+
+
+def log_ai_usage(game):
+    usage = ai_usage(game)
+    logger.info(
+        "Partie %s terminée : %d appels IA, %d tokens, %d replis.",
+        game.pk, usage["calls"], usage["tokens"], usage["fallbacks"],
+    )
+    return usage
+
+
 def on_enter(game, previous_phase, phase, day_number, winner=None):
     """Annonce l'entrée dans ``phase`` (appelée dans la transaction de ``advance``).
 
@@ -42,6 +65,7 @@ def on_enter(game, previous_phase, phase, day_number, winner=None):
     qui connaît les morts.
     """
     if phase == Phase.GAME_OVER:
+        log_ai_usage(game)
         text = (
             "Victoire du village ! Tous les loups-garous ont été démasqués."
             if winner == Winner.VILLAGE

@@ -1618,8 +1618,8 @@
                class="chat-feed relative z-10 space-y-3 max-h-[320px] sm:max-h-[360px] xl:max-h-[640px] overflow-y-auto pr-1.5">
             <!-- Rempli en direct par static/game/live.js -->
           </div>
-          <p id="chat-typing" class="typing-indicator" hidden>
-            <span aria-hidden="true">✍️</span> Un habitant rédige sa réponse<span class="typing-dots">...</span>
+          <p id="chat-typing" class="typing-indicator" hidden aria-live="polite">
+            <span aria-hidden="true">✍️</span> <span id="chat-typing-text">Un habitant rédige sa réponse</span><span class="typing-dots">...</span>
           </p>
 
           <!-- Prendre la parole -->

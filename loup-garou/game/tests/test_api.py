@@ -6,6 +6,9 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from AI_log.models import AICallLog, CallStatus, CallType
+from django.contrib.auth.models import User
+from game.ai import orchestrator
 from game.engine import create_game
 from game.models import Channel, Game, Message, Phase, Role
 from night_time.models import NightAction, NightActionType as T
@@ -108,9 +111,14 @@ class BoardPageTests(ApiTestCase):
         self.assertEqual(Game.objects.count(), 1)
 
     def test_human_name_is_escaped_in_scripts(self):
-        self.start(name="O'Brien</script>")
+        self.start(name="O'Brien & Cie")
         html = self.client.get(reverse("game:village")).content.decode()
-        self.assertNotIn("O'Brien</script>", html)
+        self.assertNotIn("O'Brien & Cie", html)
+
+    def test_markup_in_human_name_is_refused(self):
+        response = self.client.post(reverse("game:new_game"), {"name": "O'Brien</script>"})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Game.objects.exists())
 
     def test_page_loads_the_live_script_and_its_config(self):
         _, human = self.start()
@@ -156,6 +164,10 @@ class BoardPageTests(ApiTestCase):
                 self.assertEqual('id="fiole-life"' in html, shown)
                 self.assertEqual('id="fiole-death"' in html, shown)
 
+    def test_board_has_the_typing_indicator(self):
+        self.start()
+        self.assertContains(self.client.get(reverse("game:village")), 'id="chat-typing"')
+
     def test_new_game_button_and_warning_are_on_the_board(self):
         self.start()
         html = self.client.get(reverse("game:village")).content.decode()
@@ -199,6 +211,29 @@ class StateApiTests(ApiTestCase):
         self.assertEqual(display["key"], "nuit")
         self.assertTrue(display["label"].startswith("Nuit 1"))
         self.assertIn("ai_typing", state)
+
+    def test_typing_is_empty_by_default(self):
+        self.start()
+        self.assertEqual(self.state()["typing"], [])
+
+    def writing(self, game, player):
+        writing = orchestrator._writing(game, player)
+        writing.__enter__()
+        self.addCleanup(writing.__exit__, None, None, None)
+
+    def test_typing_lists_ai_writers_during_the_day(self):
+        game, _ = self.start()
+        ai = game.players.filter(is_human=False).first()
+        self.writing(game, ai)
+        for phase in (Phase.DAY_DEBATE, Phase.DAY_VOTE):
+            with self.subTest(phase=phase):
+                self.set_phase(game, phase, phase_deadline=timezone.now() + timedelta(seconds=30))
+                self.assertEqual(self.state()["typing"], [ai.name])
+
+    def test_typing_is_hidden_at_night(self):
+        game, _ = self.start()
+        self.writing(game, game.players.filter(is_human=False).first())
+        self.assertEqual(self.state()["typing"], [])
 
     def test_since_returns_only_new_messages(self):
         self.start()
@@ -342,3 +377,22 @@ class SkipDebateApiTests(ApiTestCase):
         self.start()
         response = self.post_json("game:api_skip_debate", {})
         self.assertEqual(response.status_code, 400)
+
+
+class AdminTokenColumnTests(ApiTestCase):
+    def test_game_list_shows_tokens_and_fallbacks(self):
+        game, _ = self.start()
+        ai = game.players.filter(is_human=False).first()
+        for status, prompt, completion in ((CallStatus.OK, 1000, 234), (CallStatus.TIMEOUT, 0, 0)):
+            AICallLog.objects.create(
+                game=game, player=ai, day_number=1, phase=Phase.DAY_DEBATE,
+                call_type=CallType.CHAT, model_name="test", prompt_tokens=prompt,
+                completion_tokens=completion, status=status,
+                used_fallback=status != CallStatus.OK,
+            )
+        admin = Client()
+        admin.force_login(User.objects.create_superuser("admin", "admin@example.com", "pw"))
+        response = admin.get(reverse("admin:game_game_changelist"))
+        self.assertContains(response, "Tokens IA")
+        self.assertContains(response, '<td class="field-tokens">1234</td>', html=True)
+        self.assertContains(response, '<td class="field-fallbacks">1</td>', html=True)

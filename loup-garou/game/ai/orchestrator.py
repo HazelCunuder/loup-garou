@@ -8,8 +8,10 @@ travail des IA qui n'a pas encore été fait :
 - NIGHT_WOLVES : deux loups IA → le premier choisit, le second s'aligne ;
   loup humain → son compère IA propose une cible dans le canal secret,
   répond à chacun de ses messages, et s'aligne sur son choix (moteur) ;
-- DAY_DEBATE : salves de 1 à 2 IA (les joueurs nommés par l'humain d'abord,
-  puis ceux qui ont le moins parlé), et réponse à chaque message humain ;
+- toute la journée (aube, débat, vote, résultat) : 1 à 2 IA répondent à
+  chaque message du joueur, les joueurs qu'il nomme d'abord ;
+- DAY_DEBATE : en plus, salves spontanées de 1 à 2 IA (celles qui ont le
+  moins parlé d'abord) ;
 - DAY_VOTE : chaque IA vote.
 
 Toutes les écritures passent par les actions validées du moteur : si la phase
@@ -21,10 +23,14 @@ import logging
 import random
 import threading
 import time
+from contextlib import contextmanager
+
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import connections
-from django.db.models import Count
+from django.db.models import Count, Q
+from django.utils import timezone
 
 from game.engine import (
     InvalidAction,
@@ -39,7 +45,7 @@ from game.engine import (
 )
 from game.models import Channel, Game, Message, MessageKind, Phase, Role
 
-from .decisions import decide
+from .decisions import decide, over_budget
 from .prompts import DecisionType
 
 logger = logging.getLogger(__name__)
@@ -47,6 +53,7 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _running = set()  # tâches en cours, par clé
 _done = set()  # tâches terminées, pour ne jamais les rejouer dans la même phase
+_typing = {}  # id de partie → {id de joueur: nom} des IA qui rédigent un message public
 _call_slots = None
 _last_call_at = [0.0]
 
@@ -74,7 +81,7 @@ def _pause(seconds):
 MIN_CALL_INTERVAL = 0.25  # secondes entre deux départs d'appel Mistral
 
 
-def _decide(game, player, decision_type):
+def _decide(game, player, decision_type, **kwargs):
     """Décision IA sous limite de débit : peu d'appels simultanés, légèrement espacés."""
     with _slots():
         if not _setting("AI_RUN_INLINE", False):
@@ -83,7 +90,7 @@ def _decide(game, player, decision_type):
                 start = max(now, _last_call_at[0] + MIN_CALL_INTERVAL)
                 _last_call_at[0] = start
             _pause(start - now)
-        return decide(game, player, decision_type)
+        return decide(game, player, decision_type, **kwargs)
 
 
 # --------------------------------------------------------------------------- #
@@ -135,6 +142,7 @@ def reset():
     with _lock:
         _running.clear()
         _done.clear()
+        _typing.clear()
         _last_call_at[0] = 0.0
 
 
@@ -248,9 +256,10 @@ def _wolf_talk_job(version):
         partner = game.players.filter(role=Role.WEREWOLF, is_alive=True, is_human=False).first()
         if partner is None:
             return
-        decision = _decide(game, partner, DecisionType.WOLF_TARGET)
-        if decision.message:
-            _safely(submit_message, game, partner, decision.message, Channel.WOLVES)
+        with _writing(game, partner, Channel.WOLVES):
+            decision = _decide(game, partner, DecisionType.WOLF_TARGET)
+            if decision.message:
+                _safely(submit_message, game, partner, decision.message, Channel.WOLVES)
         # Proposition retenue si l'humain ne choisit pas. S'il a déjà choisi,
         # le moteur a aligné le compère et la phase a avancé : rien à faire.
         if _still(game_id, version):
@@ -271,9 +280,51 @@ def _debate_messages(game):
     )
 
 
+def typing(game, channel=Channel.PUBLIC):
+    """Noms des IA en train de rédiger un message dans ``channel`` (indicateur « … écrit »)."""
+    with _lock:
+        writers = _typing.get(game.pk, {}).values()
+        return sorted(name for name, where in writers if where == channel)
+
+
+def typing_for(game, viewer):
+    """IA qui rédigent un message que ``viewer`` verra, sans fuite de rôle.
+
+    Le jour, la place publique ; la nuit des loups, le canal secret, visible
+    des seuls loups (un villageois ne doit pas apprendre qui parle la nuit).
+    """
+    if game.is_finished:
+        return []
+    if game.phase in REPLY_PHASES:
+        return typing(game, Channel.PUBLIC)
+    if game.phase == Phase.NIGHT_WOLVES and viewer.role == Role.WEREWOLF:
+        return typing(game, Channel.WOLVES)
+    return []
+
+
+def typing_status(game, viewer):
+    """Vrai si une IA rédige un message visible par ``viewer``."""
+    return bool(typing_for(game, viewer))
+
+
+@contextmanager
+def _writing(game, player, channel=Channel.PUBLIC):
+    """« Nom écrit… » s'affiche le temps de la décision, jusqu'au message (ou à l'échec)."""
+    with _lock:
+        _typing.setdefault(game.pk, {})[player.pk] = (player.name, channel)
+    try:
+        yield
+    finally:
+        with _lock:
+            writers = _typing.get(game.pk, {})
+            writers.pop(player.pk, None)
+            if not writers:
+                _typing.pop(game.pk, None)
+
+
 def pick_speakers(game, count, text="", rng=random):
     """IA vivantes qui prennent la parole : celles nommées dans ``text`` d'abord,
-    puis celles qui ont le moins parlé aujourd'hui."""
+    puis celles qui ont le moins parlé aujourd'hui (toutes si ``count`` est None)."""
     spoken = dict(
         _debate_messages(game).values_list("author").annotate(n=Count("id")).values_list("author", "n")
     )
@@ -284,18 +335,104 @@ def pick_speakers(game, count, text="", rng=random):
     return (named + others)[:count]
 
 
-def _plan_debate(game):
-    if _is_running(f"{game.pk}:{game.version}:debate"):
-        return
-    messages = _debate_messages(game)
-    last_human = messages.filter(author__is_human=True).order_by("-id").first()
-    if last_human and not messages.filter(id__gt=last_human.id, author__is_human=False).exists():
-        key = _phase_key(game, f"debate-reply-{last_human.pk}")
-        if _launch(key, _debate_job(game.version, last_human.content), game.pk):
-            return
+# Phases où la place publique est ouverte : le joueur peut y parler, les IA
+# lui répondent (le chat reste ouvert jusqu'au résultat du vote).
+REPLY_PHASES = (Phase.DAWN, Phase.DAY_DEBATE, Phase.DAY_VOTE, Phase.VOTE_RESULT)
 
+
+def _still_day(game_id, day):
+    """Relit la partie ; None si la journée ``day`` est finie (nuit, fin de partie) ou la partie effacée."""
+    game = Game.objects.filter(pk=game_id).first()
+    if game is None or game.is_finished or game.day_number != day or game.phase not in REPLY_PHASES:
+        return None
+    return game
+
+
+# Une réservation plus ancienne est celle d'un processus mort en cours de
+# réponse : un autre peut la reprendre.
+REPLY_CLAIM_TIMEOUT = timedelta(seconds=60)
+
+
+def _claim_reply(message_id):
+    """Réserve en base le droit de répondre au message ; False si un autre processus l'a déjà."""
+    now = timezone.now()
+    free = Q(reply_claimed_at__isnull=True) | Q(reply_claimed_at__lt=now - REPLY_CLAIM_TIMEOUT)
+    return Message.objects.filter(free, pk=message_id).update(reply_claimed_at=now) == 1
+
+
+def _plan_reply(game):
+    """Répond au dernier message du joueur de la journée, s'il n'a pas encore de réponse.
+
+    Renvoie True si une réponse est en cours dans ce processus. Une seule
+    réponse à la fois : à la fin, ``schedule`` est relancé et répond au
+    message suivant s'il y en a eu un. La clé ne dépend pas de la phase : un
+    message envoyé juste avant le vote obtient sa réponse pendant le vote.
+
+    Pas de réponse en double : le message est réservé en base avant l'appel
+    Mistral (``reply_claimed_at``, contre un autre processus qui répondrait en
+    même temps), et les réponses y sont rattachées (``in_reply_to``, contre un
+    redémarrage).
+    """
+    prefix = f"{game.pk}:reply-"
+    if _is_running(prefix):
+        return True
+    last_human = (
+        _debate_messages(game).filter(author__is_human=True).select_related("author")
+        .order_by("-id").first()
+    )
+    # Pas de réponse à un joueur éliminé entre-temps (par le vote du jour).
+    if last_human is None or not last_human.author.is_alive or last_human.replies.exists():
+        return False
+    return _launch(f"{prefix}{last_human.pk}", _reply_job(game.day_number, last_human.pk), game.pk)
+
+
+def _reply_job(day, message_id):
+    """1 à 2 IA répondent au message du joueur ; les joueurs nommés d'abord.
+
+    Une IA éliminée pendant la réponse (vote) est remplacée par la suivante.
+    """
+    def job(game_id):
+        game = _still_day(game_id, day)
+        reply_to = Message.objects.select_related("author").filter(pk=message_id).first()
+        if game is None or reply_to is None or not _claim_reply(message_id):
+            return
+        wanted = random.choice((1, 2))
+        answered = calls = 0
+        for speaker in pick_speakers(game, None, reply_to.content):
+            # Une tentative de plus que voulu, au plus : pas d'appels en rafale
+            # si les publications échouent.
+            if answered >= wanted or calls > wanted:
+                return
+            game = _still_day(game_id, day)
+            if game is None:
+                return
+            if not game.players.filter(pk=speaker.pk, is_alive=True).exists():
+                continue
+            if calls:
+                _pause(_setting("AI_PACING", 0.8))
+            calls += 1
+            with _writing(game, speaker):
+                decision = _decide(game, speaker, DecisionType.DAY_CHAT, reply_to=reply_to)
+                posted = _safely(submit_message, game, speaker, decision.message, in_reply_to=reply_to)
+            if posted:
+                answered += 1
+    return job
+
+
+SALVO_RETRY_SECONDS = 20
+
+
+def _plan_debate(game):
+    # Répondre au joueur passe avant les prises de parole spontanées.
+    if _plan_reply(game) or _is_running(f"{game.pk}:{game.version}:debate"):
+        return
+    if over_budget(game):
+        return  # budget épuisé : les IA ne parlent plus que pour répondre
+    messages = _debate_messages(game)
     phase_messages = messages.filter(phase=Phase.DAY_DEBATE)
-    spontaneous = phase_messages.filter(author__is_human=False).count()
+    # Seules les prises de parole spontanées comptent : les réponses au
+    # joueur ne doivent pas épuiser la discussion entre IA.
+    spontaneous = phase_messages.filter(author__is_human=False, in_reply_to__isnull=True).count()
     max_messages = _setting("AI_DEBATE_MAX_MESSAGES", 8)
     if spontaneous >= max_messages:
         # Si le joueur humain est mort, personne n'attend plus sa prise de parole :
@@ -310,27 +447,34 @@ def _plan_debate(game):
     gap = _setting("AI_DEBATE_GAP", 4.0)
     if last and (time.time() - last.created_at.timestamp()) < gap:
         return
-    _launch(_phase_key(game, f"debate-salvo-{spontaneous}"), _debate_job(game.version), game.pk)
+    # Le créneau de temps dans la clé : une salve qui échoue sans rien écrire
+    # (erreur de base passagère…) est retentée au créneau suivant au lieu de
+    # figer le débat jusqu'à la fin de la phase.
+    slot = int(time.time() // SALVO_RETRY_SECONDS)
+    _launch(_phase_key(game, f"debate-salvo-{spontaneous}-{slot}"), _debate_job(game.version), game.pk)
 
 
-def _debate_job(version, reply_to=""):
+def _debate_job(version):
+    """Salve spontanée de 1 à 2 répliques (celles qui ont le moins parlé d'abord)."""
     def job(game_id):
         game = _still(game_id, version)
         if game is None:
             return
-        speakers = pick_speakers(game, random.choice((1, 2)), reply_to)
+        speakers = pick_speakers(game, random.choice((1, 2)))
         for i, speaker in enumerate(speakers):
             if i:
                 _pause(_setting("AI_PACING", 0.8))
             game = _still(game_id, version)
             if game is None:
                 return
-            decision = _decide(game, speaker, DecisionType.DAY_CHAT)
-            _safely(submit_message, game, speaker, decision.message)
+            with _writing(game, speaker):
+                decision = _decide(game, speaker, DecisionType.DAY_CHAT)
+                _safely(submit_message, game, speaker, decision.message)
     return job
 
 
 def _plan_vote(game):
+    _plan_reply(game)  # le chat reste ouvert pendant le vote
     if _pending_ai(game):
         _launch(_phase_key(game, "votes"), _vote_job(game.version), game.pk)
 
@@ -356,23 +500,14 @@ def _safely(action, *args, **kwargs):
         return None
 
 
-def typing_status(game, viewer):
-    """Indique sans fuite de rôle si une IA rédige un message visible par ``viewer``."""
-    if not _setting("AI_ORCHESTRATOR", True) or game.is_finished:
-        return False
-    if game.phase == Phase.DAY_DEBATE:
-        return _is_running(f"{game.pk}:{game.version}:debate")
-    if game.phase == Phase.NIGHT_WOLVES and viewer.role == Role.WEREWOLF:
-        return _is_running(f"{game.pk}:{game.version}:wolf")
-    return False
-
-
 PLANNERS = {
     Phase.NIGHT_SEER: _plan_seer,
     Phase.NIGHT_WOLVES: _plan_wolves,
     Phase.NIGHT_WITCH: _plan_witch,
+    Phase.DAWN: _plan_reply,
     Phase.DAY_DEBATE: _plan_debate,
     Phase.DAY_VOTE: _plan_vote,
+    Phase.VOTE_RESULT: _plan_reply,
 }
 
-__all__ = ["pick_speakers", "reset", "schedule", "typing_status"]
+__all__ = ["pick_speakers", "reset", "schedule", "typing", "typing_for", "typing_status"]

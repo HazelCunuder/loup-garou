@@ -164,13 +164,16 @@ AI_RUN_INLINE = False
 # Pause entre deux prises de parole d'une même salve (secondes).
 AI_PACING = 0.8
 # Silence minimum avant une nouvelle salve de débat (secondes).
-AI_DEBATE_GAP = 4.0
+AI_DEBATE_GAP = 5.0
 # Nombre maximal de messages IA spontanés par débat (hors réponses à l'humain).
-AI_DEBATE_MAX_MESSAGES = 8
+AI_DEBATE_MAX_MESSAGES = 16
 # Appels Mistral simultanés au maximum (limites de débit de l'offre gratuite).
 AI_MAX_CONCURRENT_CALLS = 2
-# Budget maximal de tokens consommés par partie (repli procédural au-delà).
-AI_MAX_TOKENS_PER_GAME = int(os.getenv('AI_MAX_TOKENS_PER_GAME', '75000'))
+# Garde-fou : tokens Mistral (entrée + sortie) au plus par partie. Au-delà, les
+# IA jouent en repli procédural et les salves spontanées du débat s'arrêtent.
+# Une partie ordinaire en consomme environ 100 000 à 150 000 (~1 400 par appel) ;
+# 0 = sans limite.
+AI_MAX_TOKENS_PER_GAME = int(os.getenv('AI_MAX_TOKENS_PER_GAME', '300000'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.

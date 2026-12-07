@@ -55,7 +55,7 @@ def _target(game, target, *, actor):
     return target
 
 
-def submit_message(game, player, text, channel=Channel.PUBLIC):
+def submit_message(game, player, text, channel=Channel.PUBLIC, in_reply_to=None):
     """Publie un message dans le canal public (le jour) ou celui des loups (la nuit)."""
     text = (text or "").strip()
     if not text:
@@ -81,6 +81,7 @@ def submit_message(game, player, text, channel=Channel.PUBLIC):
             content=text,
             day_number=game.day_number,
             phase=game.phase,
+            in_reply_to=in_reply_to,
         )
 
 

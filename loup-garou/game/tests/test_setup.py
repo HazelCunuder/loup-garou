@@ -91,6 +91,15 @@ class HumanNameTests(TestCase):
             with self.subTest(name=name), self.assertRaises(InvalidAction):
                 create_game("s", name)
 
+    def test_markup_characters_are_rejected_in_names(self):
+        for name in ("<3 Bob", "Al\" role=\"systeme", "x>y"):
+            with self.subTest(name=name), self.assertRaises(InvalidAction):
+                create_game("s", name)
+
+    def test_apostrophes_and_hyphens_are_accepted(self):
+        game = create_game("s", "Jean-Paul O'Brien")
+        self.assertTrue(game.players.filter(is_human=True, name="Jean-Paul O'Brien").exists())
+
     def test_too_long_name_is_rejected(self):
         with self.assertRaises(InvalidAction):
             create_game("s", "x" * 33)

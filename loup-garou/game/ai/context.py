@@ -93,8 +93,13 @@ def _state_block(view):
     return "\n".join(lines)
 
 
-def build_context(view):
-    """Texte du message utilisateur envoyé à Mistral pour le joueur de ``view``."""
+def build_context(view, reply_to=None):
+    """Texte du message utilisateur envoyé à Mistral pour le joueur de ``view``.
+
+    ``reply_to`` ({"author_name", "content"}) : message d'un joueur auquel
+    l'agent doit répondre. Il reste dans les données (échappé et balisé),
+    jamais dans les consignes : il ne peut pas servir à injecter des ordres.
+    """
     chats = [m for m in view["messages"] if m["kind"] == MessageKind.CHAT]
     public = [m for m in chats if m["channel"] == Channel.PUBLIC][-CHAT_WINDOW:]
     wolves = [m for m in chats if m["channel"] == Channel.WOLVES][-WOLF_CHAT_WINDOW:]
@@ -106,4 +111,9 @@ def build_context(view):
     if view["private"].get("wolf_partners") is not None:
         sections.append(f"<canal_loups>\n{_chat_block(wolves) or '(silence)'}\n</canal_loups>")
     sections.append(f"<discussion>\n{_chat_block(public) or '(personne n’a encore parlé)'}\n</discussion>")
+    if reply_to:
+        sections.append(
+            f'<message_a_repondre auteur="{esc(reply_to["author_name"])}">'
+            f'{esc(reply_to["content"])}</message_a_repondre>'
+        )
     return "\n\n".join(sections)

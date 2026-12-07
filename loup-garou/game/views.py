@@ -18,10 +18,9 @@ from game.engine import (
     submit_witch_decision,
     submit_wolf_target,
 )
-from game.ai.orchestrator import typing_status
 from game.models import Channel, Game
 from game.presenters import ROLE_BY_KEY, board_context, status_phase
-from game.services.game_loop import tick, wake_agents
+from game.services.game_loop import tick, typing_players, wake_agents
 from game.services.retention import purge_expired_games
 
 SESSION_GAME_KEY = "game_id"
@@ -198,7 +197,8 @@ def state_view(request, game, human):
     game = tick(game)
     view = player_view(game, human, since_id=since)
     view["display"] = status_phase(view)
-    view["ai_typing"] = typing_status(game, human)
+    view["typing"] = typing_players(game, human)
+    view["ai_typing"] = bool(view["typing"])
     return JsonResponse(view)
 
 

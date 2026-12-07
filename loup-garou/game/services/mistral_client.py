@@ -19,6 +19,8 @@ DEFAULT_MODEL = "ministral-3b-2512"
 LLM_TIMEOUT_SECONDS = 3.5
 LLM_TIMEOUT_MILLISECONDS = 3500
 REQUIRED_FIELDS = frozenset({"action", "target", "thought", "message"})
+# Texte brut conservé pour les seules réponses refusées (débogage), tronqué.
+RAW_OUTPUT_MAX_LENGTH = 2000
 FALLBACK_KIND_BY_CALL_TYPE = {
     CallType.CHAT: FallbackKind.CHAT,
     CallType.VOTE: FallbackKind.VOTE,
@@ -165,6 +167,14 @@ class MistralGameClient:
         )
 
     @staticmethod
+    def _raw_content(response: Any) -> str:
+        try:
+            content = response.choices[0].message.content
+        except (AttributeError, IndexError, TypeError):
+            return ""
+        return content[:RAW_OUTPUT_MAX_LENGTH] if isinstance(content, str) else ""
+
+    @staticmethod
     def _parse_response(response: Any) -> dict[str, str]:
         try:
             content = response.choices[0].message.content
@@ -210,6 +220,7 @@ class MistralGameClient:
         latency_ms: int,
         status: CallStatus,
         error_message: str = "",
+        raw_output: str = "",
     ) -> None:
         await sync_to_async(AICallLog.objects.create, thread_sensitive=True)(
             game_id=game_id,
@@ -224,6 +235,7 @@ class MistralGameClient:
             status=status,
             used_fallback=status != CallStatus.OK,
             error_message=error_message,
+            raw_output=raw_output,
         )
 
     @staticmethod
@@ -328,7 +340,9 @@ class MistralGameClient:
         completion_tokens = 0
         status = CallStatus.OK
         error_message = ""
+        raw_output = ""
         result = None
+        response = None
 
         try:
             response = await asyncio.wait_for(
@@ -349,6 +363,9 @@ class MistralGameClient:
         except MistralResponseError as error:
             status = CallStatus.INVALID_OUTPUT
             error_message = str(error)
+            # Seules les réponses refusées gardent leur texte : de quoi
+            # comprendre le refus, sans archiver toutes les répliques.
+            raw_output = self._raw_content(response)
         except Exception as error:
             status = CallStatus.ERROR
             error_message = f"{type(error).__name__}: {error}"
@@ -366,5 +383,6 @@ class MistralGameClient:
             latency_ms=latency_ms,
             status=status,
             error_message=error_message,
+            raw_output=raw_output,
         )
         return result
