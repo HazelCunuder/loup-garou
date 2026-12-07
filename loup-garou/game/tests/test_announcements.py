@@ -1,4 +1,6 @@
+from AI_log.models import AICallLog, CallStatus, CallType
 from game.engine import advance
+from game.engine.announcements import ai_usage
 from game.models import Channel, MessageKind, Phase
 
 from .helpers import GameTestCase
@@ -37,3 +39,42 @@ class AnnouncementTests(GameTestCase):
         self.kill(*self.non_wolves[:3])
         advance(self.game)
         self.assertIn("Victoire des loups-garous", self.last_announcement())
+
+
+class AIUsageTests(GameTestCase):
+    def log_call(self, status=CallStatus.OK, prompt=0, completion=0):
+        return AICallLog.objects.create(
+            game=self.game,
+            player=next(p for p in self.players if not p.is_human),
+            day_number=1,
+            phase=Phase.DAY_DEBATE,
+            call_type=CallType.CHAT,
+            model_name="test",
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            status=status,
+            used_fallback=status != CallStatus.OK,
+        )
+
+    def test_usage_without_calls(self):
+        self.assertEqual(ai_usage(self.game), {"calls": 0, "tokens": 0, "fallbacks": 0})
+
+    def test_usage_sums_tokens_and_counts_fallbacks(self):
+        self.log_call(prompt=1000, completion=50)
+        self.log_call(prompt=1200, completion=40)
+        self.log_call(status=CallStatus.TIMEOUT)
+        self.assertEqual(ai_usage(self.game), {"calls": 3, "tokens": 2290, "fallbacks": 1})
+
+    def test_game_over_logs_the_ai_usage(self):
+        self.log_call(prompt=1000, completion=50)
+        self.log_call(status=CallStatus.ERROR)
+        self.kill(*self.wolves)
+        with self.assertLogs("game.engine.announcements", "INFO") as logs:
+            advance(self.game)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("2 appels IA, 1050 tokens, 1 replis", logs.output[0])
+
+    def test_usage_is_only_logged_at_game_over(self):
+        self.set_phase(Phase.DAWN)
+        with self.assertNoLogs("game.engine.announcements", "INFO"):
+            advance(self.game)

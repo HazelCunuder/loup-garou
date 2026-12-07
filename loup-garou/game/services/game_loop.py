@@ -29,3 +29,14 @@ def wake_agents(game):
         schedule(game)
     except Exception:
         logger.exception("Orchestrateur IA en échec pour la partie %s", game.pk)
+
+
+def typing_players(game, viewer):
+    """IA en train d'écrire un message que ``viewer`` verra (brouillard de guerre)."""
+    from game.ai.orchestrator import typing_for
+
+    try:
+        return typing_for(game, viewer)
+    except Exception:
+        logger.exception("Indicateur de frappe indisponible pour la partie %s", game.pk)
+        return []

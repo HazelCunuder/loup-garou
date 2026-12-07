@@ -20,12 +20,15 @@ HUMAN_NAME_MAX_LENGTH = 32
 # Durée de chaque phase avant que le timer ne fasse avancer la partie.
 # Toutes les phases non terminales ont une échéance : la partie ne peut pas se bloquer.
 PHASE_TIMEOUT = timedelta(seconds=45)
+# Le débat dure plus longtemps : le joueur a le temps de lire, d'accuser et
+# d'obtenir des réponses des IA.
+DEBATE_DURATION = timedelta(minutes=2)
 PHASE_DURATIONS = {
     Phase.NIGHT_SEER: PHASE_TIMEOUT,
     Phase.NIGHT_WOLVES: PHASE_TIMEOUT,
     Phase.NIGHT_WITCH: PHASE_TIMEOUT,
     Phase.DAWN: timedelta(seconds=8),
-    Phase.DAY_DEBATE: PHASE_TIMEOUT,
+    Phase.DAY_DEBATE: DEBATE_DURATION,
     Phase.DAY_VOTE: PHASE_TIMEOUT,
     Phase.VOTE_RESULT: timedelta(seconds=8),
     Phase.GAME_OVER: None,

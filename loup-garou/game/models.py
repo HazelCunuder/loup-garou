@@ -213,6 +213,20 @@ class Message(models.Model):
     content = models.TextField()
     day_number = models.PositiveSmallIntegerField()
     phase = models.CharField(max_length=16, choices=Phase.choices)
+    # Message du joueur auquel cette réplique d'IA répond : en base, pour ne
+    # jamais répondre deux fois au même message après un redémarrage, et pour
+    # distinguer réponses et prises de parole spontanées.
+    in_reply_to = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replies",
+    )
+    # Message du joueur : moment où un processus a commencé à y répondre.
+    # Réservé avant l'appel Mistral, pour qu'un autre processus ne réponde
+    # pas en même temps (plusieurs workers).
+    reply_claimed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

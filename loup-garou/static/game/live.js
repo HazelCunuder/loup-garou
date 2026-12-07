@@ -329,12 +329,24 @@
     btn.disabled = !show;
   }
 
+  // « Camille écrit… » : noms envoyés par le serveur (déjà filtrés selon ce
+  // que le joueur a le droit de voir). Juste après un envoi, un indicateur
+  // générique couvre le délai jusqu'au polling suivant.
+  function typingText(names) {
+    if (names.length === 1) return names[0] + ' écrit';
+    if (names.length === 2) return names[0] + ' et ' + names[1] + ' écrivent';
+    if (names.length > 2) return 'Plusieurs habitants écrivent';
+    return 'Un habitant rédige sa réponse';
+  }
+
   function renderTyping(data) {
-    var localTyping = Date.now() < pendingTypingUntil;
-    var active = Boolean(data.ai_typing) || localTyping;
+    var names = data.typing || [];
+    var active = names.length > 0 || Date.now() < pendingTypingUntil;
     var chatTyping = byId('chat-typing');
     if (chatTyping) {
-      chatTyping.hidden = !(data.game.phase === 'DAY_DEBATE' && active);
+      chatTyping.hidden = !(has(CHAT_PHASES, data.game.phase) && active);
+      var label = byId('chat-typing-text');
+      if (label) label.textContent = typingText(names);
     }
     var wolfTyping = byId('wolf-typing');
     if (wolfTyping) {
@@ -354,7 +366,7 @@
       var text = input.value.trim();
       if (!text) return;
       input.disabled = true;
-      if (state && state.game.phase === 'DAY_DEBATE') {
+      if (state && has(CHAT_PHASES, state.game.phase)) {
         pendingTypingUntil = Date.now() + 4500;
       }
       post(CFG.urls.message, { text: text, channel: 'PUBLIC' })

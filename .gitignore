@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Fichiers statiques générés par `manage.py collectstatic` (au déploiement)
+loup-garou/staticfiles/
