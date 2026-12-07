@@ -1,0 +1,4 @@
+# Outils de développement (non installés dans l'image Docker)
+-r requirements.txt
+# Tests navigateur du plateau (game/tests/e2e) ; puis : playwright install chromium
+playwright>=1.49,<2.0
