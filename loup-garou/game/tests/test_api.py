@@ -92,16 +92,16 @@ class BoardPageTests(ApiTestCase):
     def test_board_never_ships_secret_roles(self):
         self.start(role="villageois")
         response = self.client.get(reverse("game:village"))
-        self.assertEqual(response.context["night"]["ai_roles"], {})
-        self.assertIsNone(response.context["night"]["wolf_ally"])
+        others = [p for p in response.context["players"] if not p["is_human"]]
+        self.assertTrue(all(p["role"] == "Inconnu" for p in others))
+        self.assertEqual(set(response.context["night"]), {"role_key", "role_name"})
 
     @override_settings(DEBUG=True)
     def test_wolf_board_knows_its_ally(self):
         game, human = self.start(role="loup")
         partner = game.players.get(role=Role.WEREWOLF, is_human=False)
-        night = self.client.get(reverse("game:village")).context["night"]
-        self.assertEqual(night["wolf_ally"]["name"], partner.name)
-        self.assertEqual(night["ai_roles"], {partner.name: "Loup-Garou"})
+        partners = self.state()["private"]["wolf_partners"]
+        self.assertEqual([p["name"] for p in partners], [partner.name])
 
     def test_refresh_keeps_the_same_game(self):
         game, _ = self.start()

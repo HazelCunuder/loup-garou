@@ -57,7 +57,6 @@ INSTALLED_APPS = [
     'game',
     'night_time',
     'voting',
-    'accounts',
     'AI_log',
 ]
 
@@ -93,8 +92,6 @@ WSGI_APPLICATION = 'loupgarou.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
-
-import dj_database_url
 
 # Use DATABASE_URL from environment (Vercel provides this),
 # fall back to individual env vars for local development

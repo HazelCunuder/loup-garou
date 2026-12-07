@@ -112,7 +112,6 @@ def board_context(view):
     me = view["me"]
     players = view["players"]
     avatars = {p["id"]: avatar_for(p) for p in players}
-    names = {p["id"]: p["name"] for p in players}
     profile = ROLE_PROFILES[me["role"]]
 
     seats = [
@@ -128,7 +127,6 @@ def board_context(view):
     ]
     public = [m for m in view["messages"] if m["channel"] == Channel.PUBLIC]
     announcements = [m["content"] for m in reversed(public) if m["kind"] == MessageKind.ANNOUNCEMENT]
-    partners = view["private"].get("wolf_partners") or []
 
     wolves_count = ROLE_COMPOSITION.get(len(players), {}).get(Role.WEREWOLF, 2)
 
@@ -143,11 +141,6 @@ def board_context(view):
         "players": seats,
         "composition": COMPOSITION,
         "phases": PHASES_REMINDER,
-        "discussion": [
-            {"name": names[m["author_id"]], "avatar": avatars[m["author_id"]], "text": m["content"]}
-            for m in public
-            if m["kind"] == MessageKind.CHAT
-        ],
         "status_phase": status_phase(view),
         "announcements": announcements,
         "human": {
@@ -157,22 +150,9 @@ def board_context(view):
             "role_description": profile["description"],
             "is_alive": me["is_alive"],
         },
+        # Le reste de la nuit (cibles, compère, visions) arrive par l'API d'état.
         "night": {
             "role_key": profile["key"],
             "role_name": me["role_label"],
-            "players": [
-                {"id": p["id"], "name": p["name"], "avatar": avatars[p["id"]]}
-                for p in players
-                if not p["is_me"] and p["is_alive"]
-            ],
-            # Uniquement les rôles que le joueur connaît (morts, compère, sondages).
-            "ai_roles": {
-                p["name"]: p["role_label"] for p in players if p["role"] and not p["is_me"]
-            },
-            "wolf_ally": (
-                {"id": partners[0]["id"], "name": partners[0]["name"], "avatar": avatars[partners[0]["id"]]}
-                if partners
-                else None
-            ),
         },
     }
