@@ -81,8 +81,9 @@ def resolve_night(game):
     if deaths:
         details = " ".join(death_text(p) for p, _ in deaths)
         names = " et ".join(p.name for p, _ in deaths)
-        verb = "a été retrouvé mort" if len(deaths) == 1 else "ont été retrouvés morts"
-        text = f"Le jour se lève. {names} {verb} cette nuit. {details}"
+        # Formulations sans accord : le genre des joueurs n'est pas connu.
+        verb = "a perdu la vie" if len(deaths) == 1 else "ont perdu la vie"
+        text = f"Le jour se lève. Cette nuit, {names} {verb}. {details}"
     else:
         text = "Le jour se lève. Personne n'est mort cette nuit."
     announce(game, text, phase=Phase.DAWN, day_number=night)
@@ -113,14 +114,14 @@ def resolve_vote(game):
                 Player.objects.filter(pk__in=leaders).order_by("seat").values_list("name", flat=True)
             )
             text = (
-                f"Égalité entre {names} avec {top} voix chacun : présomption "
-                "d'innocence, personne n'est éliminé."
+                f"Égalité entre {names}, à {top} voix : présomption "
+                "d'innocence, personne ne quitte le village."
             )
         else:
             eliminated = Player.objects.get(pk=leaders[0])
             _kill(eliminated, day, DeathCause.VOTE)
             text = (
-                f"Le village a tranché : {eliminated.name} est éliminé avec {top} voix. "
+                f"Le village a tranché par {top} voix : {eliminated.name} quitte le village. "
                 f"{death_text(eliminated)}"
             )
     announce(game, text, phase=Phase.VOTE_RESULT, day_number=day)

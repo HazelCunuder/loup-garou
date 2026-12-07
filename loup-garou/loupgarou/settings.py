@@ -30,18 +30,39 @@ load_dotenv(BASE_DIR.parent / '.env', override=False)
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-# Use environment variable in production, fallback to default for development
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-wg61x--=%(r@i=b97z*bw0p3s*6$^5cd&(8j!m(^z-ez#tf)kc')
+# Aucune clé dans le code : elle vient de l'environnement (.env).
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
 
 # Debug mode
 # True en développement ; en production, définir DEBUG=0 dans les variables
-# d'environnement (Vercel). En mode DEBUG, une erreur affiche des données de
-# la partie dans la page : à proscrire en ligne (sécurité RGPD, art. 32).
+# d'environnement. En mode DEBUG, une erreur affiche des données de la partie
+# dans la page : à proscrire en ligne (sécurité RGPD, art. 32).
 DEBUG = os.getenv('DEBUG', '1') != '0'
 
+# Sans SECRET_KEY : refus en production (elle signe les cookies de session) ;
+# en développement et en test, clé aléatoire propre à ce démarrage (les
+# sessions de dev sont alors perdues à chaque redémarrage du serveur).
+if not SECRET_KEY:
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured("DEBUG=0 exige une SECRET_KEY dans l'environnement (voir .env.example).")
+    from django.core.management.utils import get_random_secret_key
+
+    SECRET_KEY = get_random_secret_key()
+
 # SECURITY WARNING: don't run with debug turned on in production!
-# Allow all hosts for Vercel deployment (update for production domain)
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '*').split(',')
+ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '*').split(',') if h.strip()]
+
+# Derrière HTTPS : origines autorisées pour les formulaires et l'API (avec le
+# schéma, ex. https://loupgarou.example.org), cookies réservés à HTTPS, et
+# en-tête du proxy (Render, Railway, Fly…) qui signale une requête HTTPS.
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+SECURE_COOKIES = os.getenv('SECURE_COOKIES', '0') == '1'
+SESSION_COOKIE_SECURE = SECURE_COOKIES
+CSRF_COOKIE_SECURE = SECURE_COOKIES
+if os.getenv('BEHIND_HTTPS_PROXY', '0') == '1':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -62,6 +83,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Sert les fichiers statiques sous gunicorn (image Docker), sans nginx.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -146,8 +169,21 @@ STATIC_URL = 'static/'
 STATICFILES_DIRS = [
     BASE_DIR / 'static',
 ]
-# Nouveau : Racine des fichiers statiques pour collectstatic
+# Fichiers rassemblés par `collectstatic` (au build de l'image), non versionnés.
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+# En production (image Docker), noms de fichiers versionnés et compressés :
+# le navigateur peut les garder en cache sans risque. Exige `collectstatic`,
+# d'où l'activation explicite (les tests et runserver s'en passent).
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            if os.getenv('STATIC_MANIFEST', '0') == '1'
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
 
 
 # Orchestrateur des agents IA (game/ai/orchestrator.py)
@@ -185,6 +221,24 @@ PRIVACY_HOSTING = os.getenv('PRIVACY_HOSTING', '')
 GAME_RETENTION_DAYS = int(os.getenv('GAME_RETENTION_DAYS', '30'))
 # Le cookie de session ne vit pas plus longtemps que les parties.
 SESSION_COOKIE_AGE = GAME_RETENTION_DAYS * 24 * 3600
+
+
+# Journaux sur la sortie standard (visibles avec `docker compose logs`),
+# dont le bilan de tokens de chaque partie terminée (niveau INFO).
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '%(asctime)s %(levelname)s %(name)s : %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+    },
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    'loggers': {
+        'game': {'handlers': ['console'], 'level': os.getenv('GAME_LOG_LEVEL', 'WARNING' if TESTING else 'INFO'), 'propagate': False},
+    },
+}
 
 
 # Email
