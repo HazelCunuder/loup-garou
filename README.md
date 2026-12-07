@@ -73,6 +73,27 @@ de chaque partie : `docker compose logs -f web`.
 
 L'image tourne avec `DEBUG=0` : le menu « Rôle (mode DEBUG) » n'y apparaît pas.
 
+> ℹ️ Il faut **Docker Compose v2.24+** (`docker compose version`). Avec Docker,
+> les variables `DB_*` du `.env` sont ignorées : `docker-compose.yml` fournit
+> `DATABASE_URL` vers le service `db`. Sans clé Mistral, ajouter
+> `AI_BACKEND=fake` dans `.env` (voir le mode hors ligne).
+
+### Commandes Docker utiles
+
+| Commande | Description |
+|---|---|
+| `docker compose up --build -d` | Construit l'image et lance le jeu en arrière-plan |
+| `docker compose ps` | État des conteneurs `web` et `db` |
+| `docker compose logs -f web` | Journaux du jeu (gunicorn, IA, bilan de tokens) |
+| `docker compose exec web python manage.py createsuperuser` | Crée un compte admin (`/admin/`) |
+| `docker compose exec web python manage.py <commande>` | Toute commande `manage.py` dans le conteneur |
+| `docker compose down` | Arrête les conteneurs (les données sont conservées) |
+| `docker compose down -v` | Arrête et **efface la base** (volume `pgdata`) |
+
+Après un `git pull` ou une modification du code, relancer
+`docker compose up --build` : l'image est reconstruite et les nouvelles
+migrations sont appliquées au démarrage.
+
 **En production** (serveur persistant, région UE) : même image, avec
 `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS=https://votre-domaine`, `SECURE_COOKIES=1`
 et `BEHIND_HTTPS_PROXY=1` derrière un proxy HTTPS (Render, Railway, Fly.io…),
@@ -122,6 +143,17 @@ dans l'environnement restent prioritaires. Toutes sont décrites dans
 | `AI_MAX_TOKENS_PER_GAME` | Plafond de tokens Mistral par partie (défaut 300 000, `0` = sans limite) |
 | `GAME_RETENTION_DAYS` | Conservation des parties en jours (défaut 30, RGPD) |
 | `PRIVACY_CONTROLLER`, `PRIVACY_CONTACT`, `PRIVACY_HOSTING` | Mentions de la page Confidentialité |
+
+### Après un `git pull`
+
+Les dépendances ou les modèles ont pu changer : avant de relancer le serveur,
+
+```bash
+source .venv/bin/activate
+pip install -r requirements.txt     # depuis la racine du dépôt
+cd loup-garou
+python manage.py migrate
+```
 
 ## ▶️ Lancer une partie
 
@@ -193,6 +225,16 @@ pip install -r requirements-dev.txt
 playwright install chromium
 cd loup-garou && python manage.py test game.tests.e2e
 ```
+
+## 🩺 Dépannage
+
+| Erreur | Cause et solution |
+|---|---|
+| `ModuleNotFoundError: No module named 'whitenoise'` (ou un autre module) | Dépendance ajoutée à `requirements.txt` mais pas installée : `pip install -r requirements.txt` dans le venv |
+| `ProgrammingError: column … does not exist` | Migrations non appliquées : `python manage.py migrate` |
+| `required variable SECRET_KEY is missing a value` (Docker) | Définir `SECRET_KEY` dans `.env` (commande de génération dans `.env.example`) |
+| Erreur 403 / 429 de Mistral, IA qui répètent leurs phrases de secours | Modèle indisponible avec votre offre ou limite de débit : changer `MISTRAL_MODEL` (voir l'encadré « Modèle Mistral ») |
+| Port 8000 déjà utilisé | Arrêter l'autre serveur (`runserver` ou `docker compose down`) |
 
 ## 🔌 API JSON (utilisée par `static/game/live.js`)
 
