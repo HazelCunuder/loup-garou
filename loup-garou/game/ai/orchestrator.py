@@ -28,6 +28,8 @@ from django.db.models import Count
 
 from game.engine import (
     InvalidAction,
+    PhaseConflict,
+    advance,
     pending_actors,
     submit_message,
     submit_seer_inspection,
@@ -294,7 +296,15 @@ def _plan_debate(game):
 
     phase_messages = messages.filter(phase=Phase.DAY_DEBATE)
     spontaneous = phase_messages.filter(author__is_human=False).count()
-    if spontaneous >= _setting("AI_DEBATE_MAX_MESSAGES", 8):
+    max_messages = _setting("AI_DEBATE_MAX_MESSAGES", 8)
+    if spontaneous >= max_messages:
+        # Si le joueur humain est mort, personne n'attend plus sa prise de parole :
+        # on passe directement au vote une fois le débat IA achevé.
+        if max_messages > 0 and not game.players.filter(is_human=True, is_alive=True).exists():
+            try:
+                advance(game, expected_phase=Phase.DAY_DEBATE)
+            except PhaseConflict:
+                pass
         return
     last = game.messages.filter(day_number=game.day_number).order_by("-id").first()
     gap = _setting("AI_DEBATE_GAP", 4.0)
@@ -346,6 +356,17 @@ def _safely(action, *args, **kwargs):
         return None
 
 
+def typing_status(game, viewer):
+    """Indique sans fuite de rôle si une IA rédige un message visible par ``viewer``."""
+    if not _setting("AI_ORCHESTRATOR", True) or game.is_finished:
+        return False
+    if game.phase == Phase.DAY_DEBATE:
+        return _is_running(f"{game.pk}:{game.version}:debate")
+    if game.phase == Phase.NIGHT_WOLVES and viewer.role == Role.WEREWOLF:
+        return _is_running(f"{game.pk}:{game.version}:wolf")
+    return False
+
+
 PLANNERS = {
     Phase.NIGHT_SEER: _plan_seer,
     Phase.NIGHT_WOLVES: _plan_wolves,
@@ -354,4 +375,4 @@ PLANNERS = {
     Phase.DAY_VOTE: _plan_vote,
 }
 
-__all__ = ["pick_speakers", "reset", "schedule"]
+__all__ = ["pick_speakers", "reset", "schedule", "typing_status"]

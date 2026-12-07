@@ -12,8 +12,9 @@ from game.models import Channel, Game, MessageKind, Message, Phase, Player, Role
 from night_time.models import NightAction, NightActionType
 from voting.models import Vote
 
-from .exceptions import InvalidAction
+from .exceptions import InvalidAction, PhaseConflict
 from .resolution import wolf_victim
+from .state_machine import advance
 from .turns import try_advance
 
 MESSAGE_MAX_LENGTH = 300
@@ -212,3 +213,18 @@ def submit_witch_decision(game, witch, heal=False, kill_target=None):
         ]
     try_advance(game)
     return actions
+
+
+def skip_debate(game, player):
+    """Permet au joueur humain de clore le débat du jour pour passer au vote."""
+    game = Game.objects.get(pk=game.pk)
+    player = Player.objects.get(pk=player.pk)
+    if player.game_id != game.pk:
+        raise InvalidAction("Ce joueur ne fait pas partie de la partie.")
+    if game.is_finished:
+        raise InvalidAction("La partie est terminée.")
+    _require_phase(game, Phase.DAY_DEBATE)
+    try:
+        return advance(game, expected_phase=Phase.DAY_DEBATE)
+    except PhaseConflict:
+        raise InvalidAction("Le débat est déjà terminé.") from None

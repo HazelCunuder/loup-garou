@@ -9,14 +9,14 @@ from django.utils import timezone
 
 from AI_log.models import AICallLog, CallStatus
 from game.ai import orchestrator
-from game.ai.orchestrator import pick_speakers, schedule
+from game.ai.orchestrator import pick_speakers, schedule, typing_status
 from game.engine import advance, create_game, submit_message, submit_vote, submit_wolf_target
 from game.models import Channel, Game, MessageKind, Phase, Role
 from game.services.game_loop import tick
 from night_time.models import NightAction, NightActionType as T
 from voting.models import Vote
 
-from ..helpers import GameTestCase
+from game.tests.helpers import GameTestCase
 from .fakes import fake_client
 
 INLINE = dict(
@@ -158,6 +158,29 @@ class DebateTests(OrchestratorTestCase):
         self.kill(ais[0])
         schedule(self.game)
         self.assertFalse(self.ai_messages().filter(author=ais[0]).exists())
+
+    def test_dead_human_advances_debate_to_vote_after_ai_messages(self):
+        self.kill(self.human)
+        schedule(self.game)
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.phase, Phase.DAY_VOTE)
+
+
+class TypingStatusTests(OrchestratorTestCase):
+    def test_typing_status_respects_phase_and_fog_of_war(self):
+        self.go_to(Phase.DAY_DEBATE)
+        self.assertFalse(typing_status(self.game, self.human))
+        key = f"{self.game.pk}:{self.game.version}:debate-salvo-0"
+        with orchestrator._lock:
+            orchestrator._running.add(key)
+        self.assertTrue(typing_status(self.game, self.human))
+
+        self.go_to(Phase.NIGHT_WOLVES)
+        wolf_key = f"{self.game.pk}:{self.game.version}:wolf-proposal"
+        with orchestrator._lock:
+            orchestrator._running.add(wolf_key)
+        self.assertFalse(typing_status(self.game, self.human))
+        self.assertTrue(typing_status(self.game, self.wolves[0]))
 
 
 class VoteOrchestrationTests(OrchestratorTestCase):

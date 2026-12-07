@@ -121,7 +121,18 @@ class BoardPageTests(ApiTestCase):
         config = response.context["live_config"]
         self.assertEqual(config["me_id"], human.pk)
         self.assertEqual(config["urls"]["state"], reverse("game:api_state"))
+        self.assertEqual(config["urls"]["skip_debate"], reverse("game:api_skip_debate"))
         self.assertTrue(config["csrf_token"])
+        for element_id in (
+            'id="votes-history-panel"',
+            'id="debate-skip-btn"',
+            'id="wolf-confirm-btn"',
+            'id="witch-reset-btn"',
+            'id="seer-history"',
+            'id="chat-typing"',
+            'id="wolf-typing"',
+        ):
+            self.assertIn(element_id, html)
 
     def test_demo_simulation_is_gone(self):
         self.start()
@@ -183,9 +194,11 @@ class StateApiTests(ApiTestCase):
 
     def test_state_includes_banner_display(self):
         self.start()
-        display = self.state()["display"]
+        state = self.state()
+        display = state["display"]
         self.assertEqual(display["key"], "nuit")
         self.assertTrue(display["label"].startswith("Nuit 1"))
+        self.assertIn("ai_typing", state)
 
     def test_since_returns_only_new_messages(self):
         self.start()
@@ -315,3 +328,17 @@ class NightApiTests(ApiTestCase):
         for data in ({"action": "fly"}, {"action": "seer", "target_id": 1}):
             with self.subTest(data=data):
                 self.assertEqual(self.post_json("game:api_night", data).status_code, 400)
+
+
+class SkipDebateApiTests(ApiTestCase):
+    def test_skip_debate_advances_to_vote(self):
+        game, _ = self.start()
+        self.set_phase(game, Phase.DAY_DEBATE)
+        response = self.post_json("game:api_skip_debate", {})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"ok": True, "phase": Phase.DAY_VOTE})
+
+    def test_skip_debate_outside_debate_returns_400(self):
+        self.start()
+        response = self.post_json("game:api_skip_debate", {})
+        self.assertEqual(response.status_code, 400)
