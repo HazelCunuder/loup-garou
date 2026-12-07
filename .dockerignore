@@ -1,0 +1,20 @@
+# Jamais dans l'image : secrets, historique git, environnements locaux.
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.venv
+venv
+**/__pycache__
+**/*.pyc
+# Générés au build ou locaux
+loup-garou/staticfiles
+loup-garou/db.sqlite3
+**/*.sqlite3
+# Inutiles à l'exécution
+Docs
+README.md
+docker-compose.yml
+.vscode
+.idea
