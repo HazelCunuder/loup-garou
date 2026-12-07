@@ -3,6 +3,8 @@ from unittest import mock
 
 import httpx
 
+from django.test import override_settings
+
 from AI_log.models import AICallLog, CallStatus, CallType
 from game.ai.decisions import InvalidDecision, decide, fallback_decision, validate
 from game.ai.personas import PERSONAS, get_persona
@@ -11,7 +13,7 @@ from game.engine import player_view
 from game.models import Personality, Phase, Player, Role
 from night_time.models import NightAction, NightActionType as T
 
-from ..helpers import GameTestCase
+from game.tests.helpers import GameTestCase
 from .fakes import answer, fake_client
 
 
@@ -248,3 +250,21 @@ class DecideTests(GameTestCase):
     def test_human_players_are_refused(self):
         with self.assertRaises(ValueError):
             decide(self.game, self.human, DecisionType.DAY_CHAT)
+
+    @override_settings(AI_MAX_TOKENS_PER_GAME=100)
+    def test_token_budget_exhausted_triggers_fallback_without_calling_mistral(self):
+        AICallLog.objects.create(
+            game=self.game,
+            player=self.speaker,
+            day_number=1,
+            phase=Phase.DAY_DEBATE,
+            call_type=CallType.CHAT,
+            model_name="m",
+            prompt_tokens=80,
+            completion_tokens=20,
+            status=CallStatus.OK,
+        )
+        client, sdk = fake_client(answer(action="parler", message="Ne devrait pas être appelé."))
+        decision = decide(self.game, self.speaker, DecisionType.DAY_CHAT, client=client)
+        self.assertTrue(decision.used_fallback)
+        self.assertEqual(sdk.calls, [])

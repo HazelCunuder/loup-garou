@@ -43,6 +43,12 @@
   var witchDraft = { heal: false, killId: null, killName: '' };
   var seerSelectedId = null;
   var witchKillCandidate = null;
+  var wolfSelectedId = null;
+  var wolfSelectedName = '';
+  var myVoteSent = false;
+  var myVoteTargetId = null;
+  var lastVotesKey = '';
+  var pendingTypingUntil = 0;
 
   function byId(id) { return document.getElementById(id); }
   function has(list, value) { return list.indexOf(value) !== -1; }
@@ -149,11 +155,21 @@
     var phaseKey = data.game.phase + ':' + data.game.version;
     var newPhase = phaseKey !== lastPhaseKey;
     lastPhaseKey = phaseKey;
+    if (newPhase) {
+      myVoteSent = false;
+      myVoteTargetId = null;
+      wolfSelectedId = null;
+      wolfSelectedName = '';
+      pendingTypingUntil = 0;
+    }
 
     renderBanner(data);
     renderSeats(data);
     renderChatForm(data);
+    renderDebateActions(data);
+    renderTyping(data);
     renderVote(data);
+    renderVotesHistory(data);
     renderNight(data, newPhase);
     renderGameOver(data);
     tickTimers();
@@ -177,6 +193,7 @@
   function appendMessage(m) {
     if (m.id <= lastMessageId) return;
     lastMessageId = m.id;
+    if (m.author_is_ai) pendingTypingUntil = 0;
     if (m.kind === 'ANNOUNCEMENT') {
       lastAnnouncement = m.content;
       appendAnnouncement(m);
@@ -303,6 +320,32 @@
       : open ? 'Prenez la parole devant le village...' : 'Le village dort : la place est fermée.';
   }
 
+  function renderDebateActions(data) {
+    var box = byId('debate-actions');
+    var btn = byId('debate-skip-btn');
+    if (!box || !btn) return;
+    var show = data.game.phase === 'DAY_DEBATE' && data.game.status !== 'FINISHED';
+    box.hidden = !show;
+    btn.disabled = !show;
+  }
+
+  function renderTyping(data) {
+    var localTyping = Date.now() < pendingTypingUntil;
+    var active = Boolean(data.ai_typing) || localTyping;
+    var chatTyping = byId('chat-typing');
+    if (chatTyping) {
+      chatTyping.hidden = !(data.game.phase === 'DAY_DEBATE' && active);
+    }
+    var wolfTyping = byId('wolf-typing');
+    if (wolfTyping) {
+      wolfTyping.hidden = !(
+        data.game.phase === 'NIGHT_WOLVES' &&
+        data.me.role === 'WEREWOLF' &&
+        active
+      );
+    }
+  }
+
   var chatForm = byId('chat-form');
   if (chatForm) {
     chatForm.addEventListener('submit', function (event) {
@@ -311,9 +354,12 @@
       var text = input.value.trim();
       if (!text) return;
       input.disabled = true;
+      if (state && state.game.phase === 'DAY_DEBATE') {
+        pendingTypingUntil = Date.now() + 4500;
+      }
       post(CFG.urls.message, { text: text, channel: 'PUBLIC' })
         .then(function () { input.value = ''; })
-        .catch(fail)
+        .catch(function (error) { pendingTypingUntil = 0; fail(error); })
         .then(function () {
           input.disabled = false;
           input.focus();
@@ -321,10 +367,40 @@
     });
   }
 
+  var debateSkipBtn = byId('debate-skip-btn');
+  if (debateSkipBtn) {
+    debateSkipBtn.addEventListener('click', function () {
+      if (!CFG.urls.skip_debate || debateSkipBtn.disabled) return;
+      debateSkipBtn.disabled = true;
+      post(CFG.urls.skip_debate, {})
+        .then(function () { toast('Passage au vote du village.'); })
+        .catch(function (error) { debateSkipBtn.disabled = false; fail(error); });
+    });
+  }
+
   // ----- Vote de jour ------------------------------------------------ //
 
   function myTurn(data, action) {
     return data.turn.action === action && data.turn.expected && !data.turn.done;
+  }
+
+  function updateVoteSeatMarks(voting) {
+    document.querySelectorAll('.seat[data-player-id]').forEach(function (seat) {
+      var id = Number(seat.getAttribute('data-player-id'));
+      var card = seat.querySelector('.seat-card');
+      if (!card) return;
+      var chosen = voting && myVoteSent && myVoteTargetId === id;
+      card.classList.toggle('vote-target', chosen);
+      var mark = card.querySelector('.seat-vote-mark');
+      if (chosen && !mark) {
+        mark = document.createElement('span');
+        mark.className = 'seat-vote-mark';
+        mark.textContent = 'Votre vote';
+        card.appendChild(mark);
+      } else if (!chosen && mark) {
+        mark.remove();
+      }
+    });
   }
 
   function renderVote(data) {
@@ -339,10 +415,15 @@
       btn.disabled = !canVote || id === CFG.me_id || !alive[id];
     });
     var white = byId('vote-white-btn');
-    if (white) white.disabled = !canVote;
+    if (white) {
+      white.disabled = !canVote;
+      white.classList.toggle('vote-white-voted', voting && myVoteSent && myVoteTargetId === null);
+    }
+    updateVoteSeatMarks(voting);
 
     var status = byId('vote-status');
     if (!status) return;
+    status.classList.toggle('vote-status-active', voting);
     if (!voting) status.textContent = '';
     else if (!data.me.is_alive) status.textContent = 'Vous êtes mort : le village vote sans vous.';
     else if (data.turn.done) status.textContent = 'Votre vote est déposé. Le verdict tombera à la fin du vote.';
@@ -351,8 +432,78 @@
 
   function sendVote(targetId, label) {
     post(CFG.urls.vote, { target_id: targetId })
-      .then(function () { toast(label); })
+      .then(function () {
+        myVoteSent = true;
+        myVoteTargetId = targetId;
+        if (state) renderVote(state);
+        toast(label);
+      })
       .catch(fail);
+  }
+
+  function renderVotesHistory(data) {
+    var list = byId('votes-history-list');
+    var empty = byId('votes-history-empty');
+    if (!list) return;
+    var votes = data.votes || [];
+    var key = votes.length + ':' + (votes.length ? votes[votes.length - 1].day : 0);
+    if (key === lastVotesKey) return;
+    lastVotesKey = key;
+
+    if (empty) empty.hidden = votes.length > 0;
+    list.textContent = '';
+    if (!votes.length) return;
+
+    var byDay = {};
+    var days = [];
+    votes.forEach(function (v) {
+      if (!byDay[v.day]) {
+        byDay[v.day] = [];
+        days.push(v.day);
+      }
+      byDay[v.day].push(v);
+    });
+    days.sort(function (a, b) { return b - a; });
+
+    days.forEach(function (day) {
+      var dayVotes = byDay[day];
+      var counts = {};
+      var blanks = 0;
+      dayVotes.forEach(function (v) {
+        if (v.target_name) {
+          counts[v.target_name] = (counts[v.target_name] || 0) + 1;
+        } else {
+          blanks += 1;
+        }
+      });
+      var tallyParts = Object.keys(counts)
+        .sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); })
+        .map(function (name) { return name + ' (' + counts[name] + ')'; });
+      if (blanks) tallyParts.push('Blanc (' + blanks + ')');
+
+      var card = document.createElement('div');
+      card.className = 'votes-day-card';
+
+      var title = document.createElement('p');
+      title.className = 'votes-day-title';
+      title.textContent = 'Scrutin · Jour ' + day;
+      card.appendChild(title);
+
+      var tally = document.createElement('p');
+      tally.className = 'votes-tally';
+      tally.textContent = tallyParts.join(' · ');
+      card.appendChild(tally);
+
+      var details = document.createElement('ul');
+      details.className = 'votes-detail-list';
+      dayVotes.forEach(function (v) {
+        var li = document.createElement('li');
+        li.textContent = v.voter_name + ' → ' + (v.target_name || 'Vote blanc');
+        details.appendChild(li);
+      });
+      card.appendChild(details);
+      list.appendChild(card);
+    });
   }
 
   document.querySelectorAll('.seat-vote-btn').forEach(function (btn) {
@@ -434,18 +585,40 @@
   }
 
   // Voyante
+  function renderSeerHistory(inspections) {
+    var historyEl = byId('seer-history');
+    if (!historyEl) return;
+    historyEl.textContent = '';
+    if (!inspections.length) {
+      historyEl.hidden = true;
+      return;
+    }
+    historyEl.hidden = false;
+    inspections.forEach(function (item) {
+      var li = document.createElement('li');
+      li.className = 'seer-history-item';
+      var info = ROLE_INFO[item.role] || { icon: '❓' };
+      var who = document.createElement('span');
+      who.textContent = info.icon + ' Nuit ' + item.night + ' · ' + item.target_name;
+      var role = document.createElement('span');
+      role.className = 'seer-history-role';
+      role.textContent = item.role_label;
+      li.appendChild(who);
+      li.appendChild(role);
+      historyEl.appendChild(li);
+    });
+  }
+
   function renderSeer(data, newPhase) {
     var openBtn = byId('seer-open-btn');
     var status = byId('seer-status');
     var turn = myTurn(data, 'seer');
     if (openBtn) openBtn.disabled = !turn;
-    var visions = (data.private.inspections || []).map(function (i) {
-      return i.target_name + ' : ' + i.role_label;
-    });
-    var history = visions.length ? ' Visions passées — ' + visions.join(' · ') + '.' : '';
-    if (turn) setStatus(status, 'Votre œil peut s\'ouvrir : choisissez qui sonder.' + history);
+    var inspections = data.private.inspections || [];
+    renderSeerHistory(inspections);
+    if (turn) setStatus(status, 'Votre œil peut s\'ouvrir : choisissez qui sonder.');
     else if (data.game.phase === 'NIGHT_SEER' && !data.me.is_alive) setStatus(status, '', false);
-    else setStatus(status, (data.turn.done ? 'Votre vision est accomplie pour cette nuit.' : 'Patientez jusqu\'à votre tour.') + history, false);
+    else setStatus(status, data.turn.done ? 'Votre vision est accomplie pour cette nuit.' : 'Patientez jusqu\'à votre tour.', false);
 
     if (newPhase && turn) {
       var scrutinize = byId('seer-scrutinize-btn');
@@ -499,20 +672,45 @@
       form.querySelector('button').disabled = !hunting;
     }
     var turn = myTurn(data, 'wolf');
+    var confirmBtn = byId('wolf-confirm-btn');
+    if (confirmBtn) confirmBtn.disabled = !turn || !wolfSelectedId;
     var status = byId('wolf-status');
-    if (turn) setStatus(status, 'La meute attend votre choix : désignez la proie.');
-    else if (data.game.phase === 'NIGHT_WOLVES') setStatus(status, 'Proie désignée : la meute passe à l\'action.', false);
-    else setStatus(status, 'La chasse a lieu après la vision de la voyante.', false);
+    if (turn) {
+      setStatus(
+        status,
+        wolfSelectedName
+          ? 'Proie sélectionnée : ' + wolfSelectedName + '. Cliquez sur « Dévorer cette proie » pour valider la chasse.'
+          : 'Discutez avec votre allié puis sélectionnez une proie.'
+      );
+    } else if (data.game.phase === 'NIGHT_WOLVES') {
+      setStatus(status, 'Proie désignée : la meute passe à l\'action.', false);
+    } else {
+      setStatus(status, 'La chasse a lieu après la vision de la voyante.', false);
+    }
 
     if (newPhase) {
       var prey = others(data, function (p) { return p.role !== 'WEREWOLF'; });
-      buildTargetGrid(byId('wolf-targets'), prey, null, function (p) {
-        post(CFG.urls.night, { action: 'wolf', target_id: p.id })
-          .then(function () { toast(p.name + ' est désigné comme proie.'); })
-          .catch(fail);
+      buildTargetGrid(byId('wolf-targets'), prey, wolfSelectedId, function (p) {
+        wolfSelectedId = p.id;
+        wolfSelectedName = p.name;
+        if (confirmBtn) confirmBtn.disabled = !myTurn(state, 'wolf');
+        setStatus(
+          status,
+          'Proie sélectionnée : ' + p.name + '. Cliquez sur « Dévorer cette proie » pour valider la chasse.'
+        );
       }, !turn);
     }
   }
+
+  bindClick('wolf-confirm-btn', function () {
+    if (!wolfSelectedId) return;
+    var btn = byId('wolf-confirm-btn');
+    btn.disabled = true;
+    var chosenName = wolfSelectedName;
+    post(CFG.urls.night, { action: 'wolf', target_id: wolfSelectedId })
+      .then(function () { toast(chosenName + ' est désigné comme proie.'); })
+      .catch(function (error) { btn.disabled = false; fail(error); });
+  });
 
   var wolfForm = byId('wolf-form');
   if (wolfForm) {
@@ -521,9 +719,12 @@
       var input = byId('wolf-input');
       var text = input.value.trim();
       if (!text) return;
+      if (state && state.game.phase === 'NIGHT_WOLVES') {
+        pendingTypingUntil = Date.now() + 4500;
+      }
       post(CFG.urls.message, { text: text, channel: 'WOLVES' })
         .then(function () { input.value = ''; })
-        .catch(fail);
+        .catch(function (error) { pendingTypingUntil = 0; fail(error); });
     });
   }
 
@@ -551,9 +752,11 @@
     }
     var lifeBtn = byId('witch-life-btn');
     var deathBtn = byId('witch-death-btn');
+    var resetBtn = byId('witch-reset-btn');
     var doneBtn = byId('witch-done-btn');
     if (lifeBtn) lifeBtn.disabled = !turn || !potions.life || !victim || witchDraft.heal;
     if (deathBtn) deathBtn.disabled = !turn || !potions.death || Boolean(witchDraft.killId);
+    if (resetBtn) resetBtn.hidden = !(turn && (witchDraft.heal || witchDraft.killId));
     if (doneBtn) {
       doneBtn.disabled = !turn;
       doneBtn.textContent = witchDraft.heal || witchDraft.killId
@@ -610,6 +813,11 @@
     witchDraft.killName = target.name;
     closeModal('witch-death-modal');
     render(state);
+  });
+  bindClick('witch-reset-btn', function () {
+    witchDraft = { heal: false, killId: null, killName: '' };
+    witchKillCandidate = null;
+    if (state) render(state);
   });
   bindClick('witch-done-btn', function () {
     var btn = byId('witch-done-btn');

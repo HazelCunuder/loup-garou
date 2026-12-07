@@ -12,7 +12,7 @@ from game.ai.prompts import DecisionType
 from game.engine import player_view, submit_message
 from game.models import Phase, Role
 
-from ..helpers import GameTestCase
+from game.tests.helpers import GameTestCase
 from .fakes import answer, fake_client
 
 ATTACKS = [

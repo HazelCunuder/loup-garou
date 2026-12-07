@@ -4,6 +4,7 @@ Le template ne reçoit que ce que ``player_view`` autorise : aucune donnée
 secrète d'un autre joueur ne peut atterrir dans le HTML ou dans un json_script.
 """
 
+from game.engine.rules import ROLE_COMPOSITION
 from game.models import Channel, MessageKind, Phase, Role, Winner
 
 # Avatars neutres attribués par siège : ils ne trahissent ni rôle ni personnalité.
@@ -129,11 +130,14 @@ def board_context(view):
     announcements = [m["content"] for m in reversed(public) if m["kind"] == MessageKind.ANNOUNCEMENT]
     partners = view["private"].get("wolf_partners") or []
 
+    wolves_count = ROLE_COMPOSITION.get(len(players), {}).get(Role.WEREWOLF, 2)
+
     return {
         "board": {
             "village": "Thiercelieux",
             "edition": "Édition Classique",
             "player_count": len(players),
+            "wolves_count": wolves_count,
             "status": f"Jour {view['game']['day']} · {view['game']['phase_label']}",
         },
         "players": seats,

@@ -3,7 +3,7 @@ from game.ai.prompts import ACTIONS, DecisionType, instructions, legal_targets
 from game.engine import player_view
 from game.models import Player
 
-from ..helpers import GameTestCase
+from game.tests.helpers import GameTestCase
 
 
 class PromptTests(GameTestCase):

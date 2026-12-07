@@ -11,12 +11,14 @@ from game.engine import (
     InvalidAction,
     create_game,
     player_view,
+    skip_debate,
     submit_message,
     submit_seer_inspection,
     submit_vote,
     submit_witch_decision,
     submit_wolf_target,
 )
+from game.ai.orchestrator import typing_status
 from game.models import Channel, Game
 from game.presenters import ROLE_BY_KEY, board_context, status_phase
 from game.services.game_loop import tick, wake_agents
@@ -80,6 +82,7 @@ def village_view(request):
             "message": reverse("game:api_message"),
             "vote": reverse("game:api_vote"),
             "night": reverse("game:api_night"),
+            "skip_debate": reverse("game:api_skip_debate"),
         },
     }
     return render(request, "game/village.html", context)
@@ -195,6 +198,7 @@ def state_view(request, game, human):
     game = tick(game)
     view = player_view(game, human, since_id=since)
     view["display"] = status_phase(view)
+    view["ai_typing"] = typing_status(game, human)
     return JsonResponse(view)
 
 
@@ -220,6 +224,14 @@ def vote_view(request, game, human):
     body = _json_body(request)
     vote = submit_vote(game, human, body.get("target_id"))
     return JsonResponse({"ok": True, "target_id": vote.target_id})
+
+
+@require_POST
+@api_view
+def skip_debate_view(request, game, human):
+    """Clôture anticipée du débat du jour par le joueur humain."""
+    updated = skip_debate(game, human)
+    return JsonResponse({"ok": True, "phase": updated.phase})
 
 
 @require_POST

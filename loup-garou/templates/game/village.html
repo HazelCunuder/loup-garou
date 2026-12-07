@@ -1276,14 +1276,14 @@
   <!-- ===================================================================== -->
   <!--  BANNIÈRE D'ÉTAT : JOUR / NUIT / VOTE + ANNONCES DU MJ                 -->
   <!-- ===================================================================== -->
-  <div id="status-banner" class="status-banner" data-phase="{{ status_phase.key }}" aria-live="polite">
-    <div class="max-w-[1480px] mx-auto px-4 sm:px-7 py-2.5 flex items-center gap-3 sm:gap-5">
+  <div id="status-banner" class="status-banner" data-phase="{{ status_phase.key }}">
+    <div class="max-w-[1480px] mx-auto px-4 sm:px-7 py-2.5 flex flex-wrap items-center gap-3 sm:gap-5">
 
       <!-- Phase courante -->
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <span id="status-icon" class="status-icon">{{ status_phase.icon }}</span>
         <div class="min-w-0">
-          <p id="status-phase" class="font-display text-[13px] sm:text-[15px] font-bold uppercase tracking-[0.16em] whitespace-nowrap">
+          <p id="status-phase" class="font-display text-[13px] sm:text-[15px] font-bold uppercase tracking-[0.16em] whitespace-nowrap" aria-live="polite">
             {{ status_phase.label }}
           </p>
           <p id="status-desc" class="hidden sm:block text-[13px] italic truncate text-parchment/50">
@@ -1292,21 +1292,21 @@
         </div>
       </div>
 
-      <!-- Annonces du MJ -->
-      <div class="hidden md:flex items-center gap-3 flex-1 min-w-0 border-l border-white/10 pl-5">
+      <!-- Annonces du MJ (visibles sur mobile et bureau) -->
+      <div class="w-full md:w-auto md:flex-1 order-last md:order-none flex items-center gap-2.5 sm:gap-3 min-w-0 border-t md:border-t-0 md:border-l border-white/10 pt-2 md:pt-0 md:pl-5">
         <span class="mj-seal">MJ</span>
-        <p id="mj-line" class="flex-1 min-w-0 truncate text-[14.5px] italic text-parchment/75 transition-opacity duration-500">
+        <p id="mj-line" class="flex-1 min-w-0 truncate text-[13.5px] sm:text-[14.5px] italic text-parchment/75 transition-opacity duration-500" aria-live="polite">
           {{ announcements.0 }}
         </p>
       </div>
 
       <!-- Minuteries du vote de jour et de la nuit -->
       <div class="ml-auto flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
-        <span id="vote-timer" class="vote-timer" aria-live="polite">
+        <span id="vote-timer" class="vote-timer" aria-live="off">
           <span aria-hidden="true">⏳</span>
           <span>Vote · <span id="vote-timer-value" class="tabular-nums">45</span>s</span>
         </span>
-        <span id="night-timer" class="night-timer" aria-live="polite">
+        <span id="night-timer" class="night-timer" aria-live="off">
           <span aria-hidden="true">🌙</span>
           <span>Nuit · <span id="night-timer-value" class="tabular-nums">45</span>s</span>
         </span>
@@ -1455,7 +1455,7 @@
         <section id="vote-panel" class="vote-panel parchment p-4 sm:p-5" aria-label="Vote de jour">
           <div class="flex flex-col sm:flex-row sm:items-center gap-4">
             <div class="flex items-center gap-4 flex-1 min-w-0">
-              <div id="vote-count" class="vote-count" aria-live="polite">
+              <div id="vote-count" class="vote-count" aria-live="off">
                 <span id="vote-count-value">45</span>
               </div>
               <div class="flex-1 min-w-0">
@@ -1508,6 +1508,9 @@
             </div>
 
             <div id="wolf-feed" class="wolf-feed mt-3" aria-live="polite"></div>
+            <p id="wolf-typing" class="typing-indicator typing-indicator-wolf" hidden>
+              <span aria-hidden="true">🐺</span> Votre compère réfléchit<span class="typing-dots">...</span>
+            </p>
 
             <form id="wolf-form" class="mt-3 flex gap-2" autocomplete="off">
               <input id="wolf-input" type="text" maxlength="300" placeholder="Chuchotez au sang de la meute..."
@@ -1519,6 +1522,9 @@
               🩸 Désignez la proie de la nuit
             </p>
             <div id="wolf-targets" class="night-target-grid"></div>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" id="wolf-confirm-btn" class="night-btn" disabled>🩸 Dévorer cette proie</button>
+            </div>
 
             <p id="wolf-status" class="night-status" aria-live="polite"></p>
           </div>
@@ -1543,6 +1549,8 @@
               <button type="button" id="seer-open-btn" class="night-btn">👁️ Ouvrir l'œil</button>
             </div>
 
+            <ul id="seer-history" class="seer-history mt-3" hidden></ul>
+
             <p id="seer-status" class="night-status" aria-live="polite"></p>
           </div>
 
@@ -1565,6 +1573,7 @@
             <div class="mt-4 flex flex-wrap gap-2">
               <button type="button" id="witch-life-btn" class="potion-btn potion-btn-life">🧪 Potion de vie</button>
               <button type="button" id="witch-death-btn" class="potion-btn potion-btn-death">☠️ Potion de mort</button>
+              <button type="button" id="witch-reset-btn" class="night-ghost-btn" hidden>↺ Annuler mes choix</button>
               <button type="button" id="witch-done-btn" class="night-ghost-btn">Se rendormir sans rien faire</button>
             </div>
 
@@ -1609,6 +1618,9 @@
                class="chat-feed relative z-10 space-y-3 max-h-[320px] sm:max-h-[360px] xl:max-h-[640px] overflow-y-auto pr-1.5">
             <!-- Rempli en direct par static/game/live.js -->
           </div>
+          <p id="chat-typing" class="typing-indicator" hidden>
+            <span aria-hidden="true">✍️</span> Un habitant rédige sa réponse<span class="typing-dots">...</span>
+          </p>
 
           <!-- Prendre la parole -->
           <form id="chat-form" class="mt-4 flex gap-2" autocomplete="off">
@@ -1622,6 +1634,13 @@
             </button>
           </form>
 
+          <div id="debate-actions" class="mt-3 flex items-center justify-between gap-3" hidden>
+            <span class="text-[12.5px] italic text-ink-soft/80">Le débat touche à sa fin ?</span>
+            <button type="button" id="debate-skip-btn" class="debate-skip-btn relative z-10">
+              ⚖️ Passer au vote
+            </button>
+          </div>
+
           <p class="mt-3 text-[12.5px] italic leading-snug text-ink-soft/70">
             ✦ La place est ouverte le jour ; elle se ferme à la tombée de la nuit.
           </p>
@@ -1630,6 +1649,23 @@
             Vos messages leur sont transmis : n'y écrivez pas d'informations personnelles.
             <a class="underline not-italic" href="{% url 'game:privacy' %}">Confidentialité</a>
           </p>
+        </section>
+
+        <!-- ------------------ Registre des scrutins passés ------------------ -->
+        <section id="votes-history-panel" class="parchment p-4 sm:p-5" aria-label="Registre des scrutins">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-gold-dark text-sm">⚖️</span>
+              <h2 class="font-display text-[14px] sm:text-[15px] font-bold uppercase tracking-[0.18em] text-ink">
+                Registre des scrutins
+              </h2>
+            </div>
+          </div>
+          <div class="gold-rule my-3"></div>
+          <p id="votes-history-empty" class="text-[13.5px] italic text-ink-soft/80">
+            Aucun scrutin clos pour le moment.
+          </p>
+          <div id="votes-history-list" class="space-y-3"></div>
         </section>
       </aside>
 
@@ -1703,7 +1739,7 @@
             </div>
             <div class="flex items-center justify-between gap-3 border-b border-white/10 pb-2">
               <dt class="text-parchment/55">Loups-Garous</dt>
-              <dd class="font-display text-parchment-light">2</dd>
+              <dd class="font-display text-parchment-light">{{ board.wolves_count }}</dd>
             </div>
             <div class="flex items-center justify-between gap-3">
               <dt class="text-parchment/55">Édition</dt>

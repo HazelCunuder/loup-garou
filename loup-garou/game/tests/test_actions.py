@@ -3,6 +3,7 @@ from django.test import TestCase
 from game.engine import (
     InvalidAction,
     create_game,
+    skip_debate,
     submit_message,
     submit_seer_inspection,
     submit_vote,
@@ -262,8 +263,27 @@ class WitchSelfHealTests(GameTestCase):
         self.assertTrue(self.witch.is_alive)
 
 
+class SkipDebateTests(GameTestCase):
+    def test_skip_debate_moves_to_vote(self):
+        self.set_phase(Phase.DAY_DEBATE)
+        updated = skip_debate(self.game, self.human)
+        self.assertEqual(updated.phase, Phase.DAY_VOTE)
+
+    def test_dead_human_can_still_skip_debate(self):
+        self.set_phase(Phase.DAY_DEBATE)
+        self.kill(self.human)
+        updated = skip_debate(self.game, self.human)
+        self.assertEqual(updated.phase, Phase.DAY_VOTE)
+
+    def test_skip_debate_rejected_outside_debate(self):
+        with self.assertRaises(InvalidAction):
+            skip_debate(self.game, self.human)
+
+
 class FinishedGameTests(GameTestCase):
     def test_no_action_after_the_end(self):
         self.set_phase(Phase.GAME_OVER, status=GameStatus.FINISHED, winner=Winner.VILLAGE)
         with self.assertRaises(InvalidAction):
             submit_message(self.game, self.human, "Encore ?")
+        with self.assertRaises(InvalidAction):
+            skip_debate(self.game, self.human)

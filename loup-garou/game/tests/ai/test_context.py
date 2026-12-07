@@ -4,7 +4,7 @@ from game.models import Channel, Phase, Player, Role
 from night_time.models import NightAction, NightActionType as T
 from voting.models import Vote
 
-from ..helpers import GameTestCase
+from game.tests.helpers import GameTestCase
 
 
 class ContextTestCase(GameTestCase):

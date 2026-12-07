@@ -14,7 +14,9 @@ import re
 from dataclasses import dataclass
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
 
+from AI_log.models import AICallLog
 from game.engine import player_view
 from game.engine.rules import AI_NAMES
 from game.models import Player, Role
@@ -213,6 +215,13 @@ def default_client():
     return _default_client
 
 
+def _budget_exhausted(game):
+    limit = getattr(settings, "AI_MAX_TOKENS_PER_GAME", 0)
+    if not limit or limit <= 0:
+        return False
+    return AICallLog.objects.filter(game=game).total_tokens() >= limit
+
+
 def decide(game, player, decision_type, *, client=None, rng=random):
     """Décision de l'agent ``player`` ; renvoie toujours une ``AgentDecision`` légale."""
     if player.is_human or player.personality is None:
@@ -227,17 +236,24 @@ def decide(game, player, decision_type, *, client=None, rng=random):
 
     decision = None
     if client is not None:
-        try:
-            decision = async_to_sync(client.get_agent_response)(
-                game=game,
-                player=player,
-                call_type=call_type(decision_type),
-                instructions=instructions(view, decision_type),
-                context=build_context(view),
-                validator=lambda raw: validate(raw, view, decision_type, persona),
+        if _budget_exhausted(game):
+            logger.warning(
+                "Budget tokens atteint pour la partie %s : repli procédural pour %s",
+                game.pk,
+                player.name,
             )
-        except Exception:  # le jeu ne doit jamais bloquer sur l'IA
-            logger.exception("Décision IA impossible pour %s", player.name)
+        else:
+            try:
+                decision = async_to_sync(client.get_agent_response)(
+                    game=game,
+                    player=player,
+                    call_type=call_type(decision_type),
+                    instructions=instructions(view, decision_type),
+                    context=build_context(view),
+                    validator=lambda raw: validate(raw, view, decision_type, persona),
+                )
+            except Exception:  # le jeu ne doit jamais bloquer sur l'IA
+                logger.exception("Décision IA impossible pour %s", player.name)
     if decision is None:
         decision = fallback_decision(view, decision_type, persona, rng)
 

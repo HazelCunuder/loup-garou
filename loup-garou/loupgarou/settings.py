@@ -169,6 +169,8 @@ AI_DEBATE_GAP = 4.0
 AI_DEBATE_MAX_MESSAGES = 8
 # Appels Mistral simultanés au maximum (limites de débit de l'offre gratuite).
 AI_MAX_CONCURRENT_CALLS = 2
+# Budget maximal de tokens consommés par partie (repli procédural au-delà).
+AI_MAX_TOKENS_PER_GAME = int(os.getenv('AI_MAX_TOKENS_PER_GAME', '75000'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.
