@@ -53,6 +53,7 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _running = set()  # tâches en cours, par clé
 _done = set()  # tâches terminées, pour ne jamais les rejouer dans la même phase
+_versions = {}  # id de partie → dernière version vue, pour oublier les phases passées
 _typing = {}  # id de partie → {id de joueur: nom} des IA qui rédigent un message public
 _call_slots = None
 _last_call_at = [0.0]
@@ -142,6 +143,7 @@ def reset():
     with _lock:
         _running.clear()
         _done.clear()
+        _versions.clear()
         _typing.clear()
         _last_call_at[0] = 0.0
 
@@ -158,11 +160,38 @@ def _still(game_id, version):
     return game
 
 
+def _forget_old_tasks(game):
+    """Élague le registre ``_done`` : il ne doit pas grossir sans fin sur un serveur
+    qui tourne longtemps.
+
+    Au changement de phase, les tâches de la phase passée sont oubliées (leur
+    clé contient la version, elles ne pourraient plus être relancées). Les
+    réponses au joueur (sans version dans la clé) restent jusqu'à la fin de
+    la partie, où tout est oublié.
+    """
+    prefix = f"{game.pk}:"
+    with _lock:
+        if game.is_finished:
+            _versions.pop(game.pk, None)
+            _done.difference_update([key for key in _done if key.startswith(prefix)])
+            return
+        if _versions.get(game.pk) == game.version:
+            return
+        _versions[game.pk] = game.version
+
+        def stale(key):
+            version = key[len(prefix):].split(":", 1)[0]
+            return version.isdigit() and int(version) != game.version
+
+        _done.difference_update([key for key in _done if key.startswith(prefix) and stale(key)])
+
+
 def schedule(game):
     """Lance le travail IA de la phase en cours qui n'a pas encore été fait."""
     if not _setting("AI_ORCHESTRATOR", True):
         return
     game.refresh_from_db()
+    _forget_old_tasks(game)
     if game.is_finished:
         return
     planner = PLANNERS.get(game.phase)

@@ -11,7 +11,7 @@ from AI_log.models import AICallLog, CallStatus
 from game.ai import orchestrator
 from game.ai.orchestrator import pick_speakers, schedule, typing_for, typing_status
 from game.engine import advance, create_game, submit_message, submit_vote, submit_wolf_target
-from game.models import Channel, Game, MessageKind, Phase, Role
+from game.models import Channel, Game, GameStatus, MessageKind, Phase, Role, Winner
 from game.services.game_loop import tick
 from night_time.models import NightAction, NightActionType as T
 from voting.models import Vote
@@ -238,6 +238,49 @@ class TypingStatusTests(OrchestratorTestCase):
             self.assertEqual(typing_for(self.game, self.human), [])
 
 
+class TaskRegistryTests(OrchestratorTestCase):
+    """Le registre des tâches terminées ne grossit pas sans fin."""
+
+    def done(self, game=None):
+        prefix = f"{(game or self.game).pk}:"
+        return {key for key in orchestrator._done if key.startswith(prefix)}
+
+    def test_tasks_of_past_phases_are_forgotten(self):
+        self.go_to(Phase.DAY_DEBATE)
+        schedule(self.game)
+        old_version = self.game.version
+        self.assertTrue(any(k.startswith(f"{self.game.pk}:{old_version}:") for k in self.done()))
+        self.go_to(Phase.DAY_VOTE)
+        schedule(self.game)
+        self.assertFalse(any(k.startswith(f"{self.game.pk}:{old_version}:") for k in self.done()))
+
+    def test_versions_skipped_between_two_polls_are_forgotten_too(self):
+        orchestrator._done.update({f"{self.game.pk}:{v}:votes" for v in range(1, 6)})
+        orchestrator._versions[self.game.pk] = 1
+        Game.objects.filter(pk=self.game.pk).update(version=7)
+        schedule(self.game)
+        self.assertFalse(any(k.endswith(":votes") for k in self.done()))
+
+    def test_answers_to_the_player_are_kept_until_the_end_of_the_game(self):
+        orchestrator._done.add(f"{self.game.pk}:reply-42")
+        self.go_to(Phase.DAY_DEBATE)
+        schedule(self.game)
+        self.assertIn(f"{self.game.pk}:reply-42", self.done())
+
+    def test_a_finished_game_is_forgotten_entirely(self):
+        other = create_game("autre-session", "Alexandre")
+        orchestrator._done.update({f"{self.game.pk}:reply-1", f"{self.game.pk}:3:votes", f"{other.pk}:2:seer"})
+        orchestrator._versions[self.game.pk] = 3
+        self.kill(*self.wolves)
+        Game.objects.filter(pk=self.game.pk).update(
+            phase=Phase.GAME_OVER, status=GameStatus.FINISHED, winner=Winner.VILLAGE
+        )
+        schedule(self.game)
+        self.assertEqual(self.done(), set())
+        self.assertNotIn(self.game.pk, orchestrator._versions)
+        self.assertEqual(self.done(other), {f"{other.pk}:2:seer"})
+
+
 class VoteOrchestrationTests(OrchestratorTestCase):
     def setUp(self):
         super().setUp()
@@ -281,10 +324,12 @@ class FullGameTests(OrchestratorTestCase):
 
     def test_mistral_key_cut_mid_game(self):
         """DoD : clé Mistral coupée en pleine partie → le repli fait continuer le jeu."""
-        # Coupure au débat du jour 1 : une nuit est passée, et la partie ne peut
-        # pas encore être finie (au plus un mort par la sorcière, un par les loups).
-        # Attendre le jour 2 rendait le test aléatoire : la partie pouvait finir avant.
-        self.play(until=lambda game: game.phase == Phase.DAY_DEBATE or game.is_finished)
+        # Coupure dès le jour 1 : une nuit est passée, et la partie ne peut pas
+        # encore être finie (au plus un mort par la sorcière, un par les loups).
+        # Pas « au débat » : si le joueur est mort, le débat passe au vote dans
+        # le même tick (PR #21) et le test ne le voyait jamais.
+        day_phases = (Phase.DAWN, Phase.DAY_DEBATE, Phase.DAY_VOTE, Phase.VOTE_RESULT)
+        self.play(until=lambda game: game.phase in day_phases or game.is_finished)
         self.assertFalse(self.game.is_finished, "la partie doit encore être en cours")
 
         # À partir d'ici, chaque appel Mistral échoue (clé révoquée : 401).

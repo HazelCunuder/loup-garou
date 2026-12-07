@@ -121,9 +121,18 @@ class WitchNightTests(NightTestCase):
         self.act(self.witch, T.WITCH_KILL, self.villagers[0])
         resolve_night(self.game)
         text = self.last_announcement()
-        self.assertIn("ont été retrouvés morts", text)
+        self.assertIn("ont perdu la vie", text)
         self.assertIn(self.seer.name, text)
         self.assertIn(self.villagers[0].name, text)
+
+    def test_death_announcement_has_no_gender_agreement(self):
+        # Le genre des joueurs n'est pas connu : pas de « retrouvé mort ».
+        victim = self.villagers[0]
+        self.wolves_target(victim, victim)
+        resolve_night(self.game)
+        text = self.last_announcement()
+        self.assertIn(f"Cette nuit, {victim.name} a perdu la vie.", text)
+        self.assertNotRegex(text, r"retrouvée?s? morte?s?")
 
     def test_night_is_resolved_when_advancing_to_dawn(self):
         victim = self.villagers[0]
@@ -154,7 +163,10 @@ class VoteResolutionTests(GameTestCase):
         )
         self.assertIsNone(resolve_vote(self.game))
         self.assertTrue(all(p.is_alive for p in self.game.players.all()))
-        self.assertIn("Égalité", self.last_announcement())
+        text = self.last_announcement()
+        self.assertIn("Égalité", text)
+        self.assertIn("à 3 voix", text)
+        self.assertNotIn("chacun", text)
 
     def test_abstentions_do_not_count(self):
         # Cadrage : 2 votes A, 1 vote B, 4 abstentions → A éliminé.
@@ -180,9 +192,9 @@ class VoteResolutionTests(GameTestCase):
         self.votes(*[(p, wolf) for p in self.players if p != wolf])
         resolve_vote(self.game)
         text = self.last_announcement()
-        self.assertIn(wolf.name, text)
+        self.assertIn(f"Le village a tranché par 6 voix : {wolf.name} quitte le village.", text)
         self.assertIn("un Loup-Garou", text)
-        self.assertIn("6 voix", text)
+        self.assertNotIn("éliminé", text)
 
     def test_vote_is_resolved_when_advancing(self):
         target = self.villagers[0]
