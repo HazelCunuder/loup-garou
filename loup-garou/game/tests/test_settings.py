@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from unittest import skipIf
+
 from django.test import SimpleTestCase
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -36,3 +38,57 @@ class ProductionSettingsTests(SimpleTestCase):
     def test_no_secret_key_is_written_in_the_code(self):
         settings_py = (PROJECT / "loupgarou" / "settings.py").read_text()
         self.assertNotIn("django-insecure", settings_py)
+
+
+def settings_output(code, **env):
+    """Exécute ``code`` avec les réglages chargés, sans DEBUG ni hôtes hérités."""
+    environ = {
+        k: v for k, v in os.environ.items()
+        if k not in ("SECRET_KEY", "DEBUG", "ALLOWED_HOSTS")
+    }
+    environ.update(env, DATABASE_URL="sqlite:///:memory:")
+    script = (
+        "import os; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'loupgarou.settings');"
+        "from django.conf import settings;" + code
+    )
+    return subprocess.run(
+        [sys.executable, "-c", script], cwd=PROJECT, env=environ,
+        capture_output=True, text=True, timeout=60,
+    )
+
+
+def _local_env_sets(*names):
+    """Vrai si le .env de la racine (chargé par settings.py) définit l'une de ces variables."""
+    env_file = PROJECT.parent / ".env"
+    if not env_file.exists():
+        return False
+    keys = {line.split("=", 1)[0].strip() for line in env_file.read_text().splitlines() if "=" in line}
+    return any(name in keys for name in names)
+
+
+@skipIf(_local_env_sets("DEBUG", "ALLOWED_HOSTS"), "le .env local fixe DEBUG ou ALLOWED_HOSTS")
+class SafeDefaultsTests(SimpleTestCase):
+    """Audit SEC-01 : sans configuration, l'application démarre en mode production."""
+
+    def test_debug_is_off_by_default(self):
+        result = settings_output("print(settings.DEBUG)", SECRET_KEY="une-vraie-cle-de-test-tres-longue-et-aleatoire")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "False")
+
+    def test_without_any_config_the_secret_key_is_required(self):
+        result = settings_output("print(settings.DEBUG)")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SECRET_KEY", result.stderr)
+
+    def test_only_debug_1_enables_debug(self):
+        for value, expected in (("1", "True"), ("0", "False"), ("true", "False"), ("", "False")):
+            with self.subTest(DEBUG=value):
+                result = settings_output(
+                    "print(settings.DEBUG)", DEBUG=value,
+                    SECRET_KEY="une-vraie-cle-de-test-tres-longue-et-aleatoire",
+                )
+                self.assertEqual(result.stdout.strip(), expected, result.stderr)
+
+    def test_allowed_hosts_are_local_by_default(self):
+        result = settings_output("print(settings.ALLOWED_HOSTS)", SECRET_KEY="une-vraie-cle-de-test-tres-longue-et-aleatoire")
+        self.assertEqual(result.stdout.strip(), "['localhost', '127.0.0.1']", result.stderr)
