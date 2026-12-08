@@ -124,9 +124,19 @@ if db_url:
         'default': dj_database_url.config(default=db_url)
     }
 else:
+    # Aucun mot de passe par défaut (audit SEC-05) : en développement, un
+    # PostgreSQL local sans mot de passe (trust/peer) fonctionne ; en
+    # production, un mot de passe explicite est exigé.
+    db_password = os.getenv('DB_PASSWORD', '')
+    if not DEBUG and not db_password:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured(
+            "DEBUG=0 exige DATABASE_URL ou DB_PASSWORD dans l'environnement (voir .env.example)."
+        )
     DATABASES = {
         'default': dj_database_url.config(
-            default=f"postgresql://{os.getenv('DB_USER', 'postgres')}:{os.getenv('DB_PASSWORD', 'postgres')}@{os.getenv('DB_HOST', 'localhost')}:{os.getenv('DB_PORT', '5432')}/{os.getenv('DB_NAME', 'loupgarou')}"
+            default=f"postgresql://{os.getenv('DB_USER', 'postgres')}:{db_password}@{os.getenv('DB_HOST', 'localhost')}:{os.getenv('DB_PORT', '5432')}/{os.getenv('DB_NAME', 'loupgarou')}"
         )
     }
 

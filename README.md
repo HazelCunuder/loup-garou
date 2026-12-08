@@ -60,10 +60,16 @@ Dépendances (`requirements.txt`) : `Django 6.1`, `mistralai`, `httpx`, `python-
 
 ```bash
 cp .env.example .env
-# Dans .env : MISTRAL_API_KEY, MISTRAL_MODEL et une SECRET_KEY
+# Dans .env : MISTRAL_API_KEY, MISTRAL_MODEL, une SECRET_KEY et un POSTGRES_PASSWORD
 #   python -c "import secrets; print(secrets.token_urlsafe(50))"
 docker compose up --build
 ```
+
+> 🔒 Aucun mot de passe de base n'est fourni par défaut : `POSTGRES_PASSWORD`
+> est obligatoire. Si votre volume `pgdata` a été créé avec l'ancien mot de
+> passe par défaut (`loupgarou`), mettez `POSTGRES_PASSWORD=loupgarou` dans
+> `.env` le temps de changer le mot de passe, ou repartez d'une base vide avec
+> `docker compose down -v`.
 
 Puis ouvrir **http://localhost:8000/**. Le conteneur `web` crée la base si
 besoin, applique les migrations, purge les parties expirées (RGPD), puis lance
@@ -137,7 +143,7 @@ dans l'environnement restent prioritaires. Toutes sont décrites dans
 |---|---|
 | `MISTRAL_API_KEY` | Clé API Mistral (obligatoire pour des IA « vivantes ») |
 | `MISTRAL_MODEL` | Modèle utilisé (défaut : `ministral-3b-2512`, voir l'encadré plus haut) |
-| `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` |
+| `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` (pas de mot de passe par défaut ; `DB_PASSWORD` obligatoire avec `DEBUG=0`) |
 | `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire avec `DEBUG=0`) et mode debug (`1` par défaut) |
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
 | `AI_MAX_TOKENS_PER_GAME` | Plafond de tokens Mistral par partie (défaut 300 000, `0` = sans limite) |
