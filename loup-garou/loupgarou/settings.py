@@ -51,6 +51,18 @@ if not SECRET_KEY:
 
     SECRET_KEY = get_random_secret_key()
 
+# Une clé « django-insecure-… » est générée par startproject pour le
+# développement. L'ancienne clé de ce projet, de cette forme, est lisible dans
+# l'historique git (commits 78d3f34 → 7d6b737) : elle est compromise et ne doit
+# jamais servir en production.
+if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        "SECRET_KEY « django-insecure-… » refusée avec DEBUG=0 : générez-en une "
+        "nouvelle (voir .env.example)."
+    )
+
 # SECURITY WARNING: don't run with debug turned on in production!
 ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '*').split(',') if h.strip()]
 

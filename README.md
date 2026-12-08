@@ -138,11 +138,16 @@ dans l'environnement restent prioritaires. Toutes sont décrites dans
 | `MISTRAL_API_KEY` | Clé API Mistral (obligatoire pour des IA « vivantes ») |
 | `MISTRAL_MODEL` | Modèle utilisé (défaut : `ministral-3b-2512`, voir l'encadré plus haut) |
 | `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` |
-| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire avec `DEBUG=0`) et mode debug (`1` par défaut) |
+| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire avec `DEBUG=0`, clés `django-insecure-…` refusées) et mode debug (`1` par défaut) |
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
 | `AI_MAX_TOKENS_PER_GAME` | Plafond de tokens Mistral par partie (défaut 300 000, `0` = sans limite) |
 | `GAME_RETENTION_DAYS` | Conservation des parties en jours (défaut 30, RGPD) |
 | `PRIVACY_CONTROLLER`, `PRIVACY_CONTACT`, `PRIVACY_HOSTING` | Mentions de la page Confidentialité |
+
+> ⚠️ **Clé compromise** : l'ancienne `SECRET_KEY` (`django-insecure-wg61x…`) est
+> restée dans l'historique git (commits `78d3f34` → `7d6b737`). Elle est
+> publique : ne la réutilisez jamais. Avec `DEBUG=0`, toute clé
+> `django-insecure-…` est refusée au démarrage.
 
 ### Après un `git pull`
 
