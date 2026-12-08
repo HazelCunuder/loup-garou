@@ -6,7 +6,9 @@ et la cible, puis écrit l'action. Un refus lève ``InvalidAction`` (traduit en
 ``try_advance`` : la phase avance dès que tous les joueurs attendus ont agi.
 """
 
-from django.db import transaction
+from contextlib import contextmanager
+
+from django.db import IntegrityError, transaction
 
 from game.models import Channel, Game, MessageKind, Message, Phase, Player, Role
 from night_time.models import NightAction, NightActionType
@@ -22,9 +24,15 @@ DAY_PHASES = (Phase.DAWN, Phase.DAY_DEBATE, Phase.DAY_VOTE, Phase.VOTE_RESULT)
 
 
 def _load(game, player):
-    """Relit la partie et le joueur, et vérifie qu'il peut agir."""
+    """Relit la partie et le joueur, et vérifie qu'il peut agir.
+
+    La ligne du joueur reste verrouillée jusqu'à la fin de la transaction de
+    l'appelant (``SELECT … FOR UPDATE``) : deux requêtes simultanées du même
+    joueur (double clic, onglet dupliqué) sont traitées l'une après l'autre,
+    contrôle « déjà agi » compris (audit FUN-03).
+    """
     game = Game.objects.get(pk=game.pk)
-    player = Player.objects.get(pk=player.pk)
+    player = Player.objects.select_for_update().get(pk=player.pk)
     if player.game_id != game.pk:
         raise InvalidAction("Ce joueur ne fait pas partie de la partie.")
     if game.is_finished:
@@ -32,6 +40,21 @@ def _load(game, player):
     if not player.is_alive:
         raise InvalidAction("Les morts ne peuvent plus agir.")
     return game, player
+
+
+@contextmanager
+def _only_once(message):
+    """Traduit le refus d'une contrainte unique (action en double) en ``InvalidAction``.
+
+    Filet de sécurité derrière le verrou de ``_load`` : sans lui, une course
+    finirait en ``IntegrityError``, donc en erreur 500. Le point de sauvegarde
+    garde la transaction englobante utilisable.
+    """
+    try:
+        with transaction.atomic():
+            yield
+    except IntegrityError:
+        raise InvalidAction(message) from None
 
 
 def _require_phase(game, *phases):
@@ -94,9 +117,10 @@ def submit_vote(game, voter, target=None):
             raise InvalidAction("Vous avez déjà voté aujourd'hui.")
         # Le jour, un loup peut voter contre un loup (bluff).
         target = None if target is None else _target(game, target, actor=voter)
-        vote = Vote.objects.create(
-            game=game, day_number=game.day_number, voter=voter, target=target
-        )
+        with _only_once("Vous avez déjà voté aujourd'hui."):
+            vote = Vote.objects.create(
+                game=game, day_number=game.day_number, voter=voter, target=target
+            )
     try_advance(game)
     return vote
 
@@ -114,14 +138,15 @@ def submit_seer_inspection(game, seer, target):
         ).exists():
             raise InvalidAction("Vous avez déjà sondé un joueur cette nuit.")
         target = _target(game, target, actor=seer)
-        action = NightAction.objects.create(
-            game=game,
-            night_number=game.day_number,
-            actor=seer,
-            action_type=NightActionType.SEER_INSPECT,
-            target=target,
-            revealed_role=target.role,
-        )
+        with _only_once("Vous avez déjà sondé un joueur cette nuit."):
+            action = NightAction.objects.create(
+                game=game,
+                night_number=game.day_number,
+                actor=seer,
+                action_type=NightActionType.SEER_INSPECT,
+                target=target,
+                revealed_role=target.role,
+            )
     try_advance(game)
     return action
 
@@ -147,13 +172,14 @@ def submit_wolf_target(game, wolf, target):
                 game.players.filter(role=Role.WEREWOLF, is_alive=True, is_human=False)
             )
         for actor in actors:
-            NightAction.objects.update_or_create(
-                game=game,
-                night_number=game.day_number,
-                actor=actor,
-                action_type=NightActionType.WOLF_TARGET,
-                defaults={"target": target},
-            )
+            with _only_once("Votre choix est déjà en cours d'enregistrement."):
+                NightAction.objects.update_or_create(
+                    game=game,
+                    night_number=game.day_number,
+                    actor=actor,
+                    action_type=NightActionType.WOLF_TARGET,
+                    defaults={"target": target},
+                )
         action = NightAction.objects.get(
             game=game, night_number=game.day_number, actor=wolf,
             action_type=NightActionType.WOLF_TARGET,
@@ -202,16 +228,17 @@ def submit_witch_decision(game, witch, heal=False, kill_target=None):
         if not rows:
             rows.append((NightActionType.WITCH_PASS, None))
 
-        actions = [
-            NightAction.objects.create(
-                game=game,
-                night_number=game.day_number,
-                actor=witch,
-                action_type=action_type,
-                target=target,
-            )
-            for action_type, target in rows
-        ]
+        with _only_once("Vous avez déjà pris votre décision cette nuit."):
+            actions = [
+                NightAction.objects.create(
+                    game=game,
+                    night_number=game.day_number,
+                    actor=witch,
+                    action_type=action_type,
+                    target=target,
+                )
+                for action_type, target in rows
+            ]
     try_advance(game)
     return actions
 
