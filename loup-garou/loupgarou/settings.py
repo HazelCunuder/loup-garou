@@ -33,20 +33,28 @@ load_dotenv(BASE_DIR.parent / '.env', override=False)
 # Aucune clé dans le code : elle vient de l'environnement (.env).
 SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
 
+# `manage.py test` : réglages de test (clé aléatoire, orchestrateur IA coupé…).
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+
 # Debug mode
-# True en développement ; en production, définir DEBUG=0 dans les variables
-# d'environnement. En mode DEBUG, une erreur affiche des données de la partie
-# dans la page : à proscrire en ligne (sécurité RGPD, art. 32).
-DEBUG = os.getenv('DEBUG', '1') != '0'
+# Désactivé par défaut (audit SEC-01) : seul DEBUG=1, explicite, l'active.
+# Une variable absente, vide ou mal écrite laisse donc le site en mode
+# production. En développement, DEBUG=1 vient du .env (voir .env.example).
+# En mode DEBUG, une erreur affiche des données de la partie dans la page :
+# à proscrire en ligne (sécurité RGPD, art. 32).
+DEBUG = os.getenv('DEBUG', '0').strip() == '1'
 
 # Sans SECRET_KEY : refus en production (elle signe les cookies de session) ;
 # en développement et en test, clé aléatoire propre à ce démarrage (les
 # sessions de dev sont alors perdues à chaque redémarrage du serveur).
 if not SECRET_KEY:
-    if not DEBUG:
+    if not (DEBUG or TESTING):
         from django.core.exceptions import ImproperlyConfigured
 
-        raise ImproperlyConfigured("DEBUG=0 exige une SECRET_KEY dans l'environnement (voir .env.example).")
+        raise ImproperlyConfigured(
+            "SECRET_KEY manquante : obligatoire en production (DEBUG désactivé par défaut). "
+            "En développement, mettez DEBUG=1 dans .env (voir .env.example)."
+        )
     from django.core.management.utils import get_random_secret_key
 
     SECRET_KEY = get_random_secret_key()
@@ -64,7 +72,10 @@ if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
     )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '*').split(',') if h.strip()]
+# Hôtes locaux par défaut (audit SEC-01) : en ligne, lister le domaine du site.
+ALLOWED_HOSTS = [
+    h.strip() for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()
+]
 
 # Derrière HTTPS : origines autorisées pour les formulaires et l'API (avec le
 # schéma, ex. https://loupgarou.example.org), cookies réservés à HTTPS, et
@@ -202,7 +213,6 @@ STORAGES = {
 # Désactivé pendant `manage.py test` : les tests qui en ont besoin l'activent
 # explicitement, en mode synchrone et sans réseau.
 # Par défaut activé en production, désactivé seulement en mode test
-TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 AI_ORCHESTRATOR = os.getenv('AI_ORCHESTRATOR', '1' if not TESTING else '0') != '0'
 # Exécution dans le thread appelant au lieu d'un thread d'arrière-plan.
 AI_RUN_INLINE = False

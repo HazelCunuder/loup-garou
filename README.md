@@ -117,7 +117,9 @@ pip install -r requirements.txt
 # 3. Configurer la clé Mistral et la base
 cp .env.example .env
 # puis éditer .env : MISTRAL_API_KEY, et DB_USER / DB_PASSWORD / DB_HOST /
-# DB_PORT / DB_NAME (ou DATABASE_URL) pour votre PostgreSQL
+# DB_PORT / DB_NAME (ou DATABASE_URL) pour votre PostgreSQL.
+# Gardez DEBUG=1 en local : sans lui, le site démarre en mode production
+# (SECRET_KEY obligatoire, hôtes limités à localhost).
 
 # 4. Créer la base de données (créée automatiquement si elle n'existe pas)
 cd loup-garou
@@ -138,8 +140,9 @@ dans l'environnement restent prioritaires. Toutes sont décrites dans
 | `MISTRAL_API_KEY` | Clé API Mistral (obligatoire pour des IA « vivantes ») |
 | `MISTRAL_MODEL` | Modèle utilisé (défaut : `ministral-3b-2512`, voir l'encadré plus haut) |
 | `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` |
-| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire avec `DEBUG=0`, clés `django-insecure-…` refusées) et mode debug (`1` par défaut) |
-| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
+| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire hors mode debug, clés `django-insecure-…` refusées avec `DEBUG=0`) et mode debug : **désactivé par défaut**, seul `DEBUG=1` l'active |
+| `ALLOWED_HOSTS` | Hôtes acceptés (défaut : `localhost,127.0.0.1`) ; en ligne, le domaine du site |
+| `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
 | `AI_MAX_TOKENS_PER_GAME` | Plafond de tokens Mistral par partie (défaut 300 000, `0` = sans limite) |
 | `GAME_RETENTION_DAYS` | Conservation des parties en jours (défaut 30, RGPD) |
 | `PRIVACY_CONTROLLER`, `PRIVACY_CONTACT`, `PRIVACY_HOSTING` | Mentions de la page Confidentialité |
