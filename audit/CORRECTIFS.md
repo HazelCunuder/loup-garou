@@ -33,11 +33,11 @@ Dangereux s'ils partent tels quels en production.
 ## 🟠 MOYEN
 
 ### 4. 🟠 MOYEN — DEBUG activé par défaut
-Sans `.env` : mode DEBUG + tous les domaines acceptés → pages d'erreur détaillées et menu de triche (choix du rôle) en production.
+Sans `.env` : mode DEBUG + tous les domaines acceptés → pages d'erreur détaillées et menu de choix du rôle en production.
 - `loup-garou/loupgarou/settings.py`, l. 40 : `DEBUG = os.getenv('DEBUG', '1')`
 - `loup-garou/loupgarou/settings.py`, l. 55 : `os.getenv('ALLOWED_HOSTS', '*')`
 
--> Correctif : `DEBUG = os.getenv('DEBUG', '1') != '0'` est remplacé par une valeur par défaut à `'0'`.
+-> Correctif : `DEBUG = os.getenv('DEBUG', '1')` est remplacé par une valeur par défaut à `'0'`.
 -> `ALLOWED_HOSTS` n'accepte par défaut que `localhost` et `127.0.0.1`.
 -> Le mode DEBUG doit être indiqué explicitement au démarrage du serveur (`DEBUG=1 python manage.py runserver`).
 
