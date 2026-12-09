@@ -23,8 +23,8 @@ class TokenLimitMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        # Ignorer les requêtes non liées aux parties
-        if not (request.path.startswith('/game/') or request.path.startswith('/partie/')):
+        # Ignorer les requêtes non liées aux parties ou au debug
+        if not (request.path.startswith('/game/') or request.path.startswith('/partie/') or request.path.startswith('/debug/')):
             return self.get_response(request)
 
         # Créer une session si elle n'existe pas

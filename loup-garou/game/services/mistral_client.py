@@ -436,8 +436,14 @@ class MistralGameClient:
         if session_id and status == CallStatus.OK:
             total_tokens = prompt_tokens + completion_tokens
             today = date.today().isoformat()
-            # Utiliser l'IP passée en paramètre ou une valeur par défaut
-            ip = ip or (request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip() if hasattr(request, 'META') else 'unknown')
+            
+            # Si ip n'est pas fourni, essayer de le récupérer depuis le cache via session_id
+            if not ip and session_id:
+                from django.core.cache import cache
+                ip = cache.get(f"session:{session_id}:ip", 'unknown')
+            
+            if not ip:
+                ip = 'unknown'
 
             # Mettre à jour le compteur par session
             current_session_tokens = cache.get(f"session:{session_id}:tokens", 0)
