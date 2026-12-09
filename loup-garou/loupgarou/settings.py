@@ -220,6 +220,23 @@ STORAGES = {
 }
 
 
+# Configuration du cache avec Redis (pour persister les compteurs de tokens)
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': os.getenv('REDIS_URL', 'redis://redis:6379/0'),
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+        },
+        'KEY_PREFIX': 'loupgarou',
+    }
+}
+
+# Utiliser le cache Redis pour les sessions (pour persister les sessions entre les redémarrages)
+SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+SESSION_CACHE_ALIAS = 'default'
+
+
 # Orchestrateur des agents IA (game/ai/orchestrator.py)
 # Désactivé pendant `manage.py test` : les tests qui en ont besoin l'activent
 # explicitement, en mode synchrone et sans réseau.
@@ -231,6 +248,16 @@ AI_RUN_INLINE = False
 AI_PACING = 0.8
 # Silence minimum avant une nouvelle salve de débat (secondes).
 AI_DEBATE_GAP = 5.0
+
+# --- Limites de tokens Mistral ---
+# Par session (pour éviter les abus par navigateur)
+AI_MAX_TOKENS_PER_SESSION = 50000  # 50k tokens/session
+# Par IP/jour (pour éviter les abus par utilisateur)
+AI_MAX_TOKENS_PER_IP_DAILY = 10_000_000  # 10M tokens/IP/jour
+# Budget global/jour (pour éviter les coûts imprévus)
+AI_MAX_TOKENS_PER_DAY = 100_000_000  # 100M tokens/jour
+# Parties simultanées par session (1 = pas de simultané)
+AI_MAX_CONCURRENT_GAMES_PER_SESSION = 1
 # Nombre maximal de messages IA spontanés par débat (hors réponses à l'humain).
 AI_DEBATE_MAX_MESSAGES = 16
 # Appels Mistral simultanés au maximum (limites de débit de l'offre gratuite).
