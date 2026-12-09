@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -426,9 +427,30 @@ class MistralGameClient:
             raw_output=raw_output,
         )
 
-        # Mettre à jour les compteurs de session après un appel réussi
+        # Mettre à jour les compteurs après un appel réussi
         if session_id and status == CallStatus.OK:
             total_tokens = prompt_tokens + completion_tokens
-            cache.incrby(f"session:{session_id}:tokens", total_tokens)
+            today = date.today().isoformat()
+            current_month = date.today().strftime('%Y-%m')
+            ip = request.META.get('REMOTE_ADDR', 'unknown') if hasattr(request, 'META') else 'unknown'
+
+            # Mettre à jour le compteur par session
+            current_session_tokens = cache.get(f"session:{session_id}:tokens", 0)
+            cache.set(f"session:{session_id}:tokens", current_session_tokens + total_tokens)
+
+            # Mettre à jour le compteur par IP/jour
+            ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
+            current_ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
+            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
+
+            # Mettre à jour le compteur global par jour
+            global_daily_tokens_key = f"global:{today}:tokens"
+            current_global_daily_tokens = cache.get(global_daily_tokens_key, 0)
+            cache.set(global_daily_tokens_key, current_global_daily_tokens + total_tokens)
+
+            # Mettre à jour le compteur global par mois
+            global_monthly_tokens_key = f"global:{current_month}:tokens"
+            current_global_monthly_tokens = cache.get(global_monthly_tokens_key, 0)
+            cache.set(global_monthly_tokens_key, current_global_monthly_tokens + total_tokens)
 
         return result
