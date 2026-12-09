@@ -35,6 +35,9 @@ class TokenLimitMiddleware:
             session_id = request.session.session_key
             ip = request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip()
             cache.set(f"session:{session_id}:ip", ip, timeout=86400)  # 24h
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.debug(f"DEBUG middleware: /debug/tokens/ - session_id={session_id}, ip={ip}")
             return self.get_response(request)
 
         # Créer une session si elle n'existe pas

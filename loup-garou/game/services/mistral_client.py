@@ -433,6 +433,10 @@ class MistralGameClient:
         )
 
         # Mettre à jour les compteurs après un appel réussi
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug(f"DEBUG _complete: session_id={session_id}, status={status}, ip={ip}, prompt_tokens={prompt_tokens}, completion_tokens={completion_tokens}")
+        
         if session_id and status == CallStatus.OK:
             total_tokens = prompt_tokens + completion_tokens
             today = date.today().isoformat()
@@ -440,17 +444,22 @@ class MistralGameClient:
             # Si ip n'est pas fourni, essayer de le récupérer depuis le cache via session_id
             if not ip and session_id:
                 ip = cache.get(f"session:{session_id}:ip", 'unknown')
+                logger.debug(f"DEBUG _complete: ip recovered from cache={ip}")
             
             if not ip:
                 ip = 'unknown'
+            
+            logger.debug(f"DEBUG _complete: Updating counters - session_id={session_id}, ip={ip}, total_tokens={total_tokens}")
 
             # Mettre à jour le compteur par session
             current_session_tokens = cache.get(f"session:{session_id}:tokens", 0)
             cache.set(f"session:{session_id}:tokens", current_session_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: session tokens updated - old={current_session_tokens}, new={current_session_tokens + total_tokens}")
 
             # Mettre à jour le compteur par IP/jour
             ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
             current_ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
             cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: IP daily tokens updated - old={current_ip_daily_tokens}, new={current_ip_daily_tokens + total_tokens}")
 
         return result

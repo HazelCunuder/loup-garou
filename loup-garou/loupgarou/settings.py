@@ -279,6 +279,8 @@ LOGGING = {
     'root': {'handlers': ['console'], 'level': 'WARNING'},
     'loggers': {
         'game': {'handlers': ['console'], 'level': os.getenv('GAME_LOG_LEVEL', 'WARNING' if TESTING else 'INFO'), 'propagate': False},
+        'game.ai.decisions': {'handlers': ['console'], 'level': 'DEBUG', 'propagate': False},
+        'game.services.mistral_client': {'handlers': ['console'], 'level': 'DEBUG', 'propagate': False},
     },
 }
 
