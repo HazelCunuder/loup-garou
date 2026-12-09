@@ -1,14 +1,5 @@
 # Audit du projet de Lohan, Hazel et Baptiste
 
-Dépôt audité : `HazelCunuder/loup-garou`, branche `develop`, commit `e2f4bf6` (8 déc. 2026).
-
-Preuves reproductibles : [`audit/preuves/test_preuves.py`](preuves/test_preuves.py). Chaque test **passe tant que le défaut existe**.
-
-```bash
-cd loup-garou
-PYTHONPATH=../audit DATABASE_URL=sqlite:///audit.sqlite3 python manage.py test preuves -v 2
-```
-
 ## Secrets
 
 ### 1. Ancienne clé secrète Django dans l'historique Git
@@ -22,20 +13,31 @@ Dangereux s'ils partent tels quels en production.
 - `docker-compose.yml` : `${POSTGRES_PASSWORD:-loupgarou}`
 - `.env.example` : `POSTGRES_PASSWORD=loupgarou`
 
----
 
-## 🔴 CRITIQUE
+## 🔴 CRITIQUE 
 
-### 3. Dépense Mistral sans plafond
-Création de parties illimitée (100 en 1 s) et 300 000 tokens de budget par partie → facture illimitée.
-- `loup-garou/game/views.py`, l. 91 : `new_game_view` → aucune limite de création
-- `loup-garou/loupgarou/settings.py` : `AI_MAX_TOKENS_PER_GAME` → plafond par partie, pas global
-- `loup-garou/game/ai/decisions.py` : `over_budget` → ne compte que la partie en cours
-- Preuve : `COST01UnlimitedGames`
+### 3. Dépenses Mistral sans plafond global
+
+**Constat :**
+
+Chaque partie peut consommer jusqu’à 300 000 tokens. Cependant, le dépôt ne montre aucune limite globale permettant de contrôler les dépenses liées à l’IA.
+
+**Fichiers concernés :**
+
+- `loup-garou/game/views.py`, ligne 91 : `new_game_view` → aucune limite de création de parties.
+- `loup-garou/loupgarou/settings.py` : `AI_MAX_TOKENS_PER_GAME` → plafond défini par partie, mais pas de plafond global.
+- `loup-garou/game/ai/decisions.py` : `over_budget` → contrôle uniquement le budget de la partie en cours.
+
+**Recommandations :**
+
+- Limiter le nombre de parties créées par session.
+- Réduire le plafond de tokens par partie.
+- Ajouter un budget global quotidien pour bloquer les appels IA lorsqu’il est atteint.
 
 ---
 
 ## 🟠 MOYEN
+
 
 ### 4. DEBUG activé par défaut
 Sans `.env` : mode DEBUG + tous les domaines acceptés → pages d'erreur détaillées et menu de triche (choix du rôle) en production.
@@ -43,62 +45,70 @@ Sans `.env` : mode DEBUG + tous les domaines acceptés → pages d'erreur détai
 - `loup-garou/loupgarou/settings.py`, l. 55 : `os.getenv('ALLOWED_HOSTS', '*')`
 - Preuve : `SEC01ConfigurationFailOpen`
 
-### 5. Ne tient pas la charge
-2 appels IA à la fois pour tout le serveur → au-delà d'environ 10 joueurs, les IA n'ont plus le temps de jouer avant la fin des timers.
-- `loup-garou/game/ai/orchestrator.py`, l. 58-74 : `BoundedSemaphore(2)` partagé par toutes les parties
-- `Dockerfile` : `--workers 1` (état des IA en mémoire)
-- Preuve : `PERF03GlobalCallSemaphore`
 
-### 6. Un joueur mort peut clore le débat
-- `loup-garou/game/engine/actions.py`, l. 219 : `skip_debate` ne vérifie pas `is_alive`
-- `loup-garou/static/game/live.js`, l. 323 : bouton toujours affiché pour un mort
-- Preuve : `FUN01DeadHumanCanSkipDebate`
+### 5. Purge des anciennes parties
 
-### 7. RGPD : mentions incomplètes
-Aucun contact pour exercer ses droits, pas de mentions légales.
-- `loup-garou/loupgarou/settings.py` : `PRIVACY_CONTACT` vide par défaut
-- `/mentions-legales` → 404
-- Preuve : `RGPD01IncompleteNotice`
+**Constat :**
 
-### 8. Tokens gaspillés
-72 % de chaque appel IA est un texte fixe répété (≈ 860 tokens sur ≈ 1 200).
-- `loup-garou/game/services/mistral_client.py`, l. 30 : `SYSTEM_PROMPT`
-- `loup-garou/game/ai/prompts.py`, l. 37 : `RULES`
-- `loup-garou/game/ai/personas.py` : `prompt_block`
-- Preuve : `PERF02PromptTokens`
+La purge s’exécute au démarrage de l’application et lors de la création d’une nouvelle partie. En revanche, elle n’est pas programmée à intervalles réguliers.
+
+**Fichiers concernés :**
+
+- `loup-garou/game/views.py`, lignes 90–99 : purge lors de la création d’une nouvelle partie.
+- `docker/entrypoint.sh`, lignes 7–10 : purge au démarrage du conteneur.
+- `loup-garou/game/management/commands/purge_games.py`, lignes 7–8 : commande prévue pour être lancée manuellement ou par une tâche planifiée.
+
+**Recommandation :**
+
+- Programmer l’exécution automatique de `purge_games` une fois par jour.
+
+---
+
+### 6. Tokens gaspillés
+
+**Constat :**
+
+À chaque appel à Mistral, le jeu renvoie les mêmes règles générales et les mêmes informations de personnalité.
+
+**Fichiers concernés :**
+
+- `loup-garou/game/services/mistral_client.py`, ligne 30 : `SYSTEM_PROMPT`.
+- `loup-garou/game/ai/prompts.py`, ligne 37 : `RULES`.
+- `loup-garou/game/ai/personas.py` : `prompt_block`.
+
+**Conséquence :**
+
+Cela augmente le nombre de tokens envoyés à chaque appel et donc le coût d’utilisation de l’IA.
+
+**Recommandations :**
+
+- Mesurer le nombre de tokens envoyés à chaque appel.
+- Raccourcir les règles répétées sans supprimer les consignes de sécurité.
+- Optimiser les prompts pour réduire les coûts.
 
 ---
 
 ## 🟡 FAIBLE
 
-### 9. Fuite d'info : la phase sorcière disparaît quand elle n'a plus de potion
-- `loup-garou/game/engine/state_machine.py`, l. 36-52 : `is_phase_playable`
-- Preuve : `FUN02SkippedWitchPhaseLeaksPotions`
 
-### 10. Double clic sur « Voter » → erreur 500
+### 7. Double clic sur « Voter » → erreur 500
 - `loup-garou/game/engine/actions.py`, l. 24 et 88-98 : pas de verrou sur la vérification « déjà voté »
 - Preuve : `FUN03RaceOnVoteGives500`
 
-### 11. Cookie de session stocké en clair en base
-Quiconque lit la base peut usurper un joueur.
-- `loup-garou/game/models.py`, l. 55 : `session_key`
-- `loup-garou/game/admin.py`, l. 31 : visible et cherchable dans l'admin
-- Preuve : `SEC02SessionKeyStoredInClear`
+---
 
-### 12. Sécurité HTTP incomplète (`check --deploy` échoue)
-- `loup-garou/loupgarou/settings.py`, l. 247 : `MAILERS` → erreur ; HSTS, redirection HTTPS et CSP absents ; `/admin/` sans limite de tentatives
-- Démo : `DEBUG=0 SECRET_KEY=… python manage.py check --deploy` → code de sortie 1
+## 8. Transparence de l’IA et AI Act
 
-### 13. Suppression à 30 jours non garantie
-Ne se lance qu'à la création d'une partie ou au redémarrage.
-- `loup-garou/game/views.py`, l. 97 : `purge_expired_games()`
-- `docker/entrypoint.sh` : `purge_games`
+**Résultat de la revue :**
 
-### 14. 400 Ko de JavaScript pour générer le CSS à chaque chargement
-- `loup-garou/templates/base.html`, l. 11 : `tailwind-play.js`
-- Preuve : `PERF04PageWeight`
+Aucun constat de non-conformité n’a été confirmé concernant les informations visibles par les joueurs.
 
-### 15. Dette de code et de documentation
-- `loup-garou/game/services/mistral_client.py`, l. 255 : `get_game_response` → code mort
-- `README.md` : section « Structure » inexacte
-- `requirements.txt` : `psycopg2-binary` et `dj_database_url` sans version fixée
+**Élément vérifié :**
+
+L’écran initial informe les joueurs avant le lancement de la partie avec le message :
+
+> « Vous jouez contre des intelligences artificielles »
+
+Il précise également que les autres habitants et leurs actions sont générés par l’IA.
+
+---
