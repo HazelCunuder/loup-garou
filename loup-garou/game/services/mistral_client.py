@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.core.cache import cache
 
 from AI_log.models import AICallLog, CallStatus, CallType
 from game.ai.personas import FallbackKind, get_persona
@@ -259,11 +261,16 @@ class MistralGameClient:
         game: Game,
         player: Player,
         call_type: CallType,
+        session_id: str | None = None,
     ) -> dict[str, str]:
         """Return a model response or persona fallback, and always log the call."""
         escaped_message = escape_human_message(human_message)
         normalized_call_type = CallType(call_type)
         self._check_ai_player(game, player)
+
+        # Récupérer le session_id depuis le modèle Game si non fourni
+        if session_id is None:
+            session_id = game.session_key
 
         persona = get_persona(player.personality)
         messages = [
@@ -279,6 +286,7 @@ class MistralGameClient:
             game=game,
             player=player,
             call_type=normalized_call_type,
+            session_id=session_id,
         )
         if result is None:
             return self._fallback(persona, normalized_call_type)
@@ -293,6 +301,7 @@ class MistralGameClient:
         instructions: str,
         context: str,
         validator: Callable[[dict[str, str]], Any] | None = None,
+        session_id: str | None = None,
     ) -> Any:
         """Appel d'un agent en jeu : renvoie la réponse validée, ou None en cas d'échec.
 
@@ -307,6 +316,11 @@ class MistralGameClient:
         """
         normalized_call_type = CallType(call_type)
         self._check_ai_player(game, player)
+        
+        # Récupérer le session_id depuis le modèle Game si non fourni
+        if session_id is None:
+            session_id = game.session_key
+        
         persona = get_persona(player.personality)
         messages = [
             {
@@ -322,6 +336,7 @@ class MistralGameClient:
             player=player,
             call_type=normalized_call_type,
             validator=validator,
+            session_id=session_id,
         )
 
     async def _complete(
@@ -333,6 +348,7 @@ class MistralGameClient:
         player: Player,
         call_type: CallType,
         validator: Callable[[dict[str, str]], Any] | None = None,
+        session_id: str | None = None,
     ) -> Any:
         """Appelle Mistral, valide, journalise toujours ; renvoie None en cas d'échec."""
         started_at = time.monotonic()
@@ -343,6 +359,30 @@ class MistralGameClient:
         raw_output = ""
         result = None
         response = None
+
+        # Vérifier les limites par session avant l'appel à Mistral
+        if session_id:
+            tokens_used = cache.get(f"session:{session_id}:tokens", 0)
+            estimated_tokens = len(messages) * 1000  # Estimation approximative
+            if tokens_used + estimated_tokens > settings.AI_MAX_TOKENS_PER_SESSION:
+                status = CallStatus.ERROR
+                error_message = f"Limite de {settings.AI_MAX_TOKENS_PER_SESSION} tokens par session atteinte."
+                latency_ms = int((time.monotonic() - started_at) * 1000)
+                await self._record_call(
+                    game_id=game.pk,
+                    player_id=player.pk,
+                    day_number=game.day_number,
+                    phase=game.phase,
+                    call_type=call_type,
+                    model_name=self.model,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=latency_ms,
+                    status=status,
+                    error_message=error_message,
+                    raw_output="",
+                )
+                return None
 
         try:
             response = await asyncio.wait_for(
@@ -385,4 +425,10 @@ class MistralGameClient:
             error_message=error_message,
             raw_output=raw_output,
         )
+
+        # Mettre à jour les compteurs de session après un appel réussi
+        if session_id and status == CallStatus.OK:
+            total_tokens = prompt_tokens + completion_tokens
+            cache.incrby(f"session:{session_id}:tokens", total_tokens)
+
         return result

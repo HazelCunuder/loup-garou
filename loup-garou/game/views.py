@@ -1,6 +1,7 @@
 import json
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
@@ -95,10 +96,39 @@ def new_game_view(request):
     if settings.DEBUG:
         human_role = ROLE_BY_KEY.get(request.POST.get("role", ""))
     purge_expired_games()  # conservation limitée (RGPD), sans tâche planifiée
+    
+    # Vérifier les limites par session avant de créer la partie
+    session_id = _session_key(request)
+    games_count = cache.get(f"session:{session_id}:games_count", 0)
+    if games_count >= settings.AI_MAX_GAMES_PER_SESSION:
+        return _start_page(
+            request,
+            error=f"Limite de {settings.AI_MAX_GAMES_PER_SESSION} parties par session atteinte. "
+                  "Veuillez fermer votre navigateur et réessayer.",
+            name=name,
+            status=429,
+        )
+    
+    active_games = cache.get(f"session:{session_id}:active_games", [])
+    if len(active_games) >= settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION:
+        return _start_page(
+            request,
+            error=f"Limite de {settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION} parties simultanées par session atteinte. "
+                  "Terminez une partie avant d'en lancer une nouvelle.",
+            name=name,
+            status=429,
+        )
+    
     try:
-        game = create_game(_session_key(request), name, human_role=human_role)
+        game = create_game(session_id, name, human_role=human_role)
     except InvalidAction as error:
         return _start_page(request, error=str(error), name=name, status=400)
+    
+    # Mettre à jour les compteurs de session
+    cache.incrby(f"session:{session_id}:games_count", 1)
+    active_games.append(str(game.pk))
+    cache.set(f"session:{session_id}:active_games", active_games)
+    
     request.session[SESSION_GAME_KEY] = str(game.pk)
     return redirect("game:village")
 
@@ -106,6 +136,16 @@ def new_game_view(request):
 @require_POST
 def leave_game_view(request):
     """Quitte la partie en cours : retour à l'écran de départ."""
+    session_id = _session_key(request)
+    game_id = request.session.get(SESSION_GAME_KEY)
+    
+    # Mettre à jour les compteurs de session
+    if game_id:
+        active_games = cache.get(f"session:{session_id}:active_games", [])
+        if str(game_id) in active_games:
+            active_games.remove(str(game_id))
+            cache.set(f"session:{session_id}:active_games", active_games)
+    
     request.session.pop(SESSION_GAME_KEY, None)
     return redirect("game:village")
 

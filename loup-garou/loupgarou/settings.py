@@ -109,6 +109,7 @@ MIDDLEWARE = [
     # Sert les fichiers statiques sous gunicorn (image Docker), sans nginx.
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'loupgarou.middleware.SessionTokenLimitMiddleware',  # Limite les tokens par session
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -239,6 +240,17 @@ AI_MAX_CONCURRENT_CALLS = 2
 # Une partie ordinaire en consomme environ 100 000 à 150 000 (~1 400 par appel) ;
 # 0 = sans limite.
 AI_MAX_TOKENS_PER_GAME = int(os.getenv('AI_MAX_TOKENS_PER_GAME', '300000'))
+
+# Limites par session pour contrôler les coûts Mistral
+# Tokens maximaux par session (entrée + sortie). Une session = un navigateur ouvert.
+# Valeur par défaut : 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
+AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '50000'))
+
+# Nombre maximal de parties par session.
+AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
+
+# Nombre maximal de parties simultanées par session.
+AI_MAX_CONCURRENT_GAMES_PER_SESSION = int(os.getenv('AI_MAX_CONCURRENT_GAMES_PER_SESSION', '3'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.
