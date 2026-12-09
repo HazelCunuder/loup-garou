@@ -440,6 +440,9 @@ class MistralGameClient:
             # Mettre à jour le compteur par IP/jour
             ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
             current_ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
-            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
+            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)            global_tokens_key = f"global:{today}:tokens"
+            current_global_tokens = cache.get(global_tokens_key, 0)
+            cache.set(global_tokens_key, current_global_tokens + total_tokens)
+>>>>>>> 0ef32acf894e7d0cf2ba2bcfc8ace52fbdf1f990
 
         return result

@@ -237,8 +237,8 @@ AI_DEBATE_MAX_MESSAGES = 16
 AI_MAX_CONCURRENT_CALLS = 2
 # Limites par session pour contrôler les coûts Mistral
 # Tokens maximaux par session (entrée + sortie). Une session = un navigateur ouvert.
-# Valeur par défaut : 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
-AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '50000'))
+# Valeur par défaut : 20 tokens (pour les tests) ou 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
+AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '20'))
 
 # Nombre maximal de parties par session.
 AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
