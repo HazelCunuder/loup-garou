@@ -27,6 +27,16 @@ class TokenLimitMiddleware:
         if not (request.path.startswith('/game/') or request.path.startswith('/partie/') or request.path.startswith('/debug/')):
             return self.get_response(request)
 
+        # Si c'est une requête vers /debug/tokens/, ne pas appliquer les limites
+        if request.path.startswith('/debug/tokens/'):
+            # Créer une session si elle n'existe pas (pour stocker l'IP)
+            if not request.session.session_key:
+                request.session.create()
+            session_id = request.session.session_key
+            ip = request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip()
+            cache.set(f"session:{session_id}:ip", ip, timeout=86400)  # 24h
+            return self.get_response(request)
+
         # Créer une session si elle n'existe pas
         if not request.session.session_key:
             request.session.create()
