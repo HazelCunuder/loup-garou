@@ -243,19 +243,12 @@ AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '50000'))
 # Nombre maximal de parties par session.
 AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
 
-# Nombre maximal de parties simultanées par session.
+# Nombre maximal de parties simultanées par session (1 = pas de parties simultanées).
 AI_MAX_CONCURRENT_GAMES_PER_SESSION = int(os.getenv('AI_MAX_CONCURRENT_GAMES_PER_SESSION', '1'))
 
 # Limites par IP/utilisateur pour contrôler les coûts Mistral
 # Tokens maximaux par IP et par jour.
 AI_MAX_TOKENS_PER_IP_DAILY = int(os.getenv('AI_MAX_TOKENS_PER_IP_DAILY', '500000'))
-
-# Limites globales pour contrôler les coûts Mistral
-# Tokens maximaux par jour pour toute l'application.
-AI_MAX_TOKENS_GLOBAL_DAILY = int(os.getenv('AI_MAX_TOKENS_GLOBAL_DAILY', '10000000'))
-
-# Tokens maximaux par mois pour toute l'application.
-AI_MAX_TOKENS_GLOBAL_MONTHLY = int(os.getenv('AI_MAX_TOKENS_GLOBAL_MONTHLY', '100000000'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.

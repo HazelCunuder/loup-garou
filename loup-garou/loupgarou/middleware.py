@@ -2,9 +2,8 @@
 Middleware pour limiter l'utilisation des tokens Mistral.
 
 Ce middleware vérifie les limites suivantes :
-- Par session : tokens, nombre de parties, parties simultanées.
+- Par session : tokens, parties simultanées (1 max).
 - Par IP/utilisateur : tokens par jour.
-- Globales : tokens par jour et par mois.
 """
 
 from django.conf import settings
@@ -34,7 +33,6 @@ class TokenLimitMiddleware:
         session_id = request.session.session_key
         ip = request.META.get('REMOTE_ADDR', 'unknown')
         today = datetime.date.today().isoformat()
-        current_month = datetime.date.today().strftime('%Y-%m')
 
         # --- Limites par session ---
         # Vérifier et nettoyer les parties actives terminées
@@ -54,12 +52,12 @@ class TokenLimitMiddleware:
             cache.set(f"session:{session_id}:active_games", json.dumps(valid_active_games))
             active_games = valid_active_games
 
-        # Vérifier le nombre de parties simultanées par session
+        # Vérifier le nombre de parties simultanées par session (1 max = pas de simultané)
         if len(active_games) >= settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION:
             return JsonResponse(
                 {
-                    "error": f"Limite de {settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION} parties simultanées par session atteinte. "
-                              "Terminez une partie avant d'en lancer une nouvelle."
+                    "error": f"Limite de {settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION} partie simultanée par session atteinte. "
+                              "Terminez votre partie en cours avant d'en lancer une nouvelle."
                 },
                 status=429,
             )
@@ -85,31 +83,6 @@ class TokenLimitMiddleware:
                               "Réessayez demain."
                 },
                 status=429,
-            )
-
-        # --- Limites globales ---
-        # Limite globale par jour
-        global_daily_tokens_key = f"global:{today}:tokens"
-        global_daily_tokens = cache.get(global_daily_tokens_key, 0)
-        if global_daily_tokens >= settings.AI_MAX_TOKENS_GLOBAL_DAILY:
-            return JsonResponse(
-                {
-                    "error": f"Limite globale quotidienne de {settings.AI_MAX_TOKENS_GLOBAL_DAILY} tokens atteinte. "
-                              "Réessayez demain."
-                },
-                status=503,
-            )
-
-        # Limite globale par mois
-        global_monthly_tokens_key = f"global:{current_month}:tokens"
-        global_monthly_tokens = cache.get(global_monthly_tokens_key, 0)
-        if global_monthly_tokens >= settings.AI_MAX_TOKENS_GLOBAL_MONTHLY:
-            return JsonResponse(
-                {
-                    "error": f"Limite globale mensuelle de {settings.AI_MAX_TOKENS_GLOBAL_MONTHLY} tokens atteinte. "
-                              "Réessayez le mois prochain."
-                },
-                status=503,
             )
 
         return self.get_response(request)
