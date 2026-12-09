@@ -462,4 +462,10 @@ class MistralGameClient:
             cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
             logger.debug(f"DEBUG _complete: IP daily tokens updated - old={current_ip_daily_tokens}, new={current_ip_daily_tokens + total_tokens}")
 
+            # Mettre à jour le budget global/jour
+            global_daily_tokens_key = f"global:{today}:tokens"
+            current_global_daily_tokens = cache.get(global_daily_tokens_key, 0)
+            cache.set(global_daily_tokens_key, current_global_daily_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: Global daily tokens updated - old={current_global_daily_tokens}, new={current_global_daily_tokens + total_tokens}")
+
         return result
