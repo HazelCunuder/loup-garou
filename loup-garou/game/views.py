@@ -129,6 +129,12 @@ def new_game_view(request):
     cache.set(f"session:{session_id}:games_count", current_games_count + 1)
     active_games.append(str(game.pk))
     cache.set(f"session:{session_id}:active_games", json.dumps(active_games))
+
+    # Mettre à jour les parties actives par IP
+    ip = request.META.get('REMOTE_ADDR', 'unknown')
+    ip_active_games = json.loads(cache.get(f"ip:{ip}:active_games", "[]"))
+    ip_active_games.append(str(game.pk))
+    cache.set(f"ip:{ip}:active_games", json.dumps(ip_active_games))
     
     request.session[SESSION_GAME_KEY] = str(game.pk)
     return redirect("game:village")
@@ -139,6 +145,7 @@ def leave_game_view(request):
     """Quitte la partie en cours : retour à l'écran de départ."""
     session_id = _session_key(request)
     game_id = request.session.get(SESSION_GAME_KEY)
+    ip = request.META.get('REMOTE_ADDR', 'unknown')
     
     # Mettre à jour les compteurs de session
     if game_id:
@@ -146,6 +153,12 @@ def leave_game_view(request):
         if str(game_id) in active_games:
             active_games.remove(str(game_id))
             cache.set(f"session:{session_id}:active_games", json.dumps(active_games))
+        
+        # Mettre à jour les parties actives par IP
+        ip_active_games = json.loads(cache.get(f"ip:{ip}:active_games", "[]"))
+        if str(game_id) in ip_active_games:
+            ip_active_games.remove(str(game_id))
+            cache.set(f"ip:{ip}:active_games", json.dumps(ip_active_games))
     
     request.session.pop(SESSION_GAME_KEY, None)
     return redirect("game:village")
@@ -305,3 +318,31 @@ def night_view(request, game, human):
         )
         return JsonResponse({"ok": True, "actions": [a.action_type for a in actions]})
     raise InvalidAction("Action de nuit inconnue (seer, wolf ou witch).")
+
+
+# --- Vue de debug pour afficher les compteurs de tokens ---
+@require_GET
+def debug_token_counters(request):
+    """Affiche les compteurs de tokens pour la session et l'IP actuelle."""
+    import datetime
+    session_id = request.session.session_key
+    # Récupérer l'IP (en tenant compte des proxies comme Docker/Nginx)
+    ip = request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip()
+    today = datetime.date.today().isoformat()
+
+    data = {
+        "session": {
+            "id": session_id,
+            "tokens_used": cache.get(f"session:{session_id}:tokens", 0),
+            "games_count": cache.get(f"session:{session_id}:games_count", 0),
+            "active_games": json.loads(cache.get(f"session:{session_id}:active_games", "[]")),
+            "tokens_limit": settings.AI_MAX_TOKENS_PER_SESSION,
+            "games_limit": settings.AI_MAX_GAMES_PER_SESSION,
+        },
+        "ip": {
+            "address": ip,
+            "daily_tokens_used": cache.get(f"ip:{ip}:{today}:tokens", 0),
+            "daily_limit": settings.AI_MAX_TOKENS_PER_IP_DAILY,
+        }
+    }
+    return JsonResponse(data)

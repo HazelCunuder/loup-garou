@@ -263,6 +263,7 @@ class MistralGameClient:
         player: Player,
         call_type: CallType,
         session_id: str | None = None,
+        ip: str | None = None,
     ) -> dict[str, str]:
         """Return a model response or persona fallback, and always log the call."""
         escaped_message = escape_human_message(human_message)
@@ -288,6 +289,7 @@ class MistralGameClient:
             player=player,
             call_type=normalized_call_type,
             session_id=session_id,
+            ip=ip,
         )
         if result is None:
             return self._fallback(persona, normalized_call_type)
@@ -303,6 +305,7 @@ class MistralGameClient:
         context: str,
         validator: Callable[[dict[str, str]], Any] | None = None,
         session_id: str | None = None,
+        ip: str | None = None,
     ) -> Any:
         """Appel d'un agent en jeu : renvoie la réponse validée, ou None en cas d'échec.
 
@@ -338,6 +341,7 @@ class MistralGameClient:
             call_type=normalized_call_type,
             validator=validator,
             session_id=session_id,
+            ip=ip,
         )
 
     async def _complete(
@@ -350,6 +354,7 @@ class MistralGameClient:
         call_type: CallType,
         validator: Callable[[dict[str, str]], Any] | None = None,
         session_id: str | None = None,
+        ip: str | None = None,
     ) -> Any:
         """Appelle Mistral, valide, journalise toujours ; renvoie None en cas d'échec."""
         started_at = time.monotonic()
@@ -431,7 +436,8 @@ class MistralGameClient:
         if session_id and status == CallStatus.OK:
             total_tokens = prompt_tokens + completion_tokens
             today = date.today().isoformat()
-            ip = request.META.get('REMOTE_ADDR', 'unknown') if hasattr(request, 'META') else 'unknown'
+            # Utiliser l'IP passée en paramètre ou une valeur par défaut
+            ip = ip or (request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip() if hasattr(request, 'META') else 'unknown')
 
             # Mettre à jour le compteur par session
             current_session_tokens = cache.get(f"session:{session_id}:tokens", 0)
@@ -440,9 +446,6 @@ class MistralGameClient:
             # Mettre à jour le compteur par IP/jour
             ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
             current_ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
-            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)            global_tokens_key = f"global:{today}:tokens"
-            current_global_tokens = cache.get(global_tokens_key, 0)
-            cache.set(global_tokens_key, current_global_tokens + total_tokens)
->>>>>>> 0ef32acf894e7d0cf2ba2bcfc8ace52fbdf1f990
+            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
 
         return result

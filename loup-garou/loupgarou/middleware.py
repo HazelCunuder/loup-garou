@@ -9,6 +9,7 @@ Ce middleware vérifie les limites suivantes :
 from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
+from django.shortcuts import render
 import datetime
 import json
 
@@ -23,7 +24,7 @@ class TokenLimitMiddleware:
 
     def __call__(self, request):
         # Ignorer les requêtes non liées aux parties
-        if not request.path.startswith('/game/'):
+        if not (request.path.startswith('/game/') or request.path.startswith('/partie/')):
             return self.get_response(request)
 
         # Créer une session si elle n'existe pas
@@ -31,13 +32,41 @@ class TokenLimitMiddleware:
             request.session.create()
 
         session_id = request.session.session_key
-        ip = request.META.get('REMOTE_ADDR', 'unknown')
+        # Récupérer l'IP (en tenant compte des proxies comme Docker/Nginx)
+        ip = request.META.get('HTTP_X_FORWARDED_FOR', request.META.get('REMOTE_ADDR', 'unknown')).split(',')[0].strip()
         today = datetime.date.today().isoformat()
+        
+        # Stocker l'IP dans le cache avec la clé de session pour y accéder plus tard
+        cache.set(f"session:{session_id}:ip", ip, timeout=86400)  # 24h
+        from game.models import Game
+
+        # --- Nettoyage des parties terminées pour cette IP ---
+        ip_active_games = json.loads(cache.get(f"ip:{ip}:active_games", "[]"))
+        valid_ip_active_games = []
+        for game_id in ip_active_games:
+            try:
+                game = Game.objects.get(pk=game_id)
+                if not game.is_finished:
+                    valid_ip_active_games.append(game_id)
+            except Game.DoesNotExist:
+                pass
+
+        if valid_ip_active_games != ip_active_games:
+            cache.set(f"ip:{ip}:active_games", json.dumps(valid_ip_active_games))
+            ip_active_games = valid_ip_active_games
+
+        # Bloquer si une partie est déjà en cours depuis cette IP
+        if len(ip_active_games) >= settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION:
+            return render(
+                request,
+                "game/error.html",
+                {"error": "Une partie est déjà en cours depuis cette IP. Terminez-la avant d'en lancer une nouvelle."},
+                status=429,
+            )
 
         # --- Limites par session ---
-        # Vérifier et nettoyer les parties actives terminées
+        # Vérifier et nettoyer les parties actives terminées (session)
         active_games = json.loads(cache.get(f"session:{session_id}:active_games", "[]"))
-        from game.models import Game
 
         valid_active_games = []
         for game_id in active_games:
@@ -54,22 +83,20 @@ class TokenLimitMiddleware:
 
         # Vérifier le nombre de parties simultanées par session (1 max = pas de simultané)
         if len(active_games) >= settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION:
-            return JsonResponse(
-                {
-                    "error": f"Limite de {settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION} partie simultanée par session atteinte. "
-                              "Terminez votre partie en cours avant d'en lancer une nouvelle."
-                },
+            return render(
+                request,
+                "game/error.html",
+                {"error": f"Limite de {settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION} partie simultanée par session atteinte. Terminez votre partie en cours avant d'en lancer une nouvelle."},
                 status=429,
             )
 
         # Vérifier les tokens utilisés par session
         session_tokens = cache.get(f"session:{session_id}:tokens", 0)
         if session_tokens >= settings.AI_MAX_TOKENS_PER_SESSION:
-            return JsonResponse(
-                {
-                    "error": f"Limite de {settings.AI_MAX_TOKENS_PER_SESSION} tokens par session atteinte. "
-                              "Veuillez fermer votre navigateur et réessayer."
-                },
+            return render(
+                request,
+                "game/error.html",
+                {"error": f"Limite de {settings.AI_MAX_TOKENS_PER_SESSION} tokens par session atteinte. Veuillez fermer votre navigateur et réessayer."},
                 status=429,
             )
 
@@ -77,11 +104,10 @@ class TokenLimitMiddleware:
         ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
         ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
         if ip_daily_tokens >= settings.AI_MAX_TOKENS_PER_IP_DAILY:
-            return JsonResponse(
-                {
-                    "error": f"Limite quotidienne de {settings.AI_MAX_TOKENS_PER_IP_DAILY} tokens par IP atteinte. "
-                              "Réessayez demain."
-                },
+            return render(
+                request,
+                "game/error.html",
+                {"error": f"Limite quotidienne de {settings.AI_MAX_TOKENS_PER_IP_DAILY} tokens par IP atteinte. Réessayez demain."},
                 status=429,
             )
 

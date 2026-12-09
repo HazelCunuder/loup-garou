@@ -15,4 +15,5 @@ urlpatterns = [
     path('api/partie/vote', views.vote_view, name='api_vote'),
     path('api/partie/debat/passer', views.skip_debate_view, name='api_skip_debate'),
     path('api/partie/nuit', views.night_view, name='api_night'),
+    path('debug/tokens/', views.debug_token_counters, name='debug_tokens'),
 ]

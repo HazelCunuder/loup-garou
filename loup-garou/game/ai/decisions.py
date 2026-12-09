@@ -283,10 +283,11 @@ def reply_payload(message):
     return {"author_name": message.author.name, "content": message.content}
 
 
-def decide(game, player, decision_type, *, client=None, rng=random, reply_to=None):
+def decide(game, player, decision_type, *, client=None, rng=random, reply_to=None, ip=None):
     """Décision de l'agent ``player`` ; renvoie toujours une ``AgentDecision`` légale.
 
     ``reply_to`` : message (``Message``) d'un joueur auquel répondre pendant le débat.
+    ``ip`` : adresse IP de l'utilisateur pour le suivi des tokens.
     """
     if player.is_human or player.personality is None:
         raise ValueError("Seuls les joueurs IA prennent des décisions automatiques.")
@@ -297,6 +298,12 @@ def decide(game, player, decision_type, *, client=None, rng=random, reply_to=Non
     persona = get_persona(player.personality)
     view = player_view(game, player)
     reply = reply_payload(reply_to) if decision_type == DecisionType.DAY_CHAT else None
+    
+    # Récupérer l'IP depuis le cache si non fournie
+    if ip is None and game.session_key:
+        from django.core.cache import cache
+        ip = cache.get(f"session:{game.session_key}:ip", 'unknown')
+    
     client = client if client is not None else default_client()
     if client is not None and over_budget(game):
         _warn_over_budget(game)
@@ -312,6 +319,7 @@ def decide(game, player, decision_type, *, client=None, rng=random, reply_to=Non
                 instructions=instructions(view, decision_type, reply_to=reply),
                 context=build_context(view, reply_to=reply),
                 validator=lambda raw: validate(raw, view, decision_type, persona),
+                ip=ip,
             )
         except Exception:  # le jeu ne doit jamais bloquer sur l'IA
             logger.exception("Décision IA impossible pour %s", player.name)

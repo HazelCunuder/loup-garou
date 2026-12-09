@@ -235,10 +235,10 @@ AI_DEBATE_GAP = 5.0
 AI_DEBATE_MAX_MESSAGES = 16
 # Appels Mistral simultanés au maximum (limites de débit de l'offre gratuite).
 AI_MAX_CONCURRENT_CALLS = 2
-# Limites par session pour contrôler les coûts Mistral
+# Limites par session pour contrôler les coûts Mistral (valeurs pour les tests)
 # Tokens maximaux par session (entrée + sortie). Une session = un navigateur ouvert.
-# Valeur par défaut : 20 tokens (pour les tests) ou 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
-AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '20'))
+# Valeur par défaut : 10 tokens (pour les tests) ou 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
+AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '10'))
 
 # Nombre maximal de parties par session.
 AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
@@ -246,9 +246,9 @@ AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
 # Nombre maximal de parties simultanées par session (1 = pas de parties simultanées).
 AI_MAX_CONCURRENT_GAMES_PER_SESSION = int(os.getenv('AI_MAX_CONCURRENT_GAMES_PER_SESSION', '1'))
 
-# Limites par IP/utilisateur pour contrôler les coûts Mistral
+# Limites par IP/utilisateur pour contrôler les coûts Mistral (valeurs pour les tests)
 # Tokens maximaux par IP et par jour.
-AI_MAX_TOKENS_PER_IP_DAILY = int(os.getenv('AI_MAX_TOKENS_PER_IP_DAILY', '500000'))
+AI_MAX_TOKENS_PER_IP_DAILY = int(os.getenv('AI_MAX_TOKENS_PER_IP_DAILY', '100'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.
