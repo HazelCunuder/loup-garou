@@ -27,8 +27,19 @@ class TokenLimitMiddleware:
         if not (request.path.startswith('/game/') or request.path.startswith('/partie/') or request.path.startswith('/debug/')):
             return self.get_response(request)
 
-        # Si c'est une requête vers /debug/tokens/, ne pas appliquer les limites
-        if request.path.startswith('/debug/tokens/'):
+        # Routes à exclure des vérifications de limite (pour permettre l'abandon, le rafraîchissement, etc.)
+        excluded_paths = [
+            '/partie/quitter',  # Permettre d'abandonner une partie
+            '/api/partie/etat',  # Permettre de rafraîchir l'état de la partie
+            '/api/partie/message',  # Permettre d'envoyer des messages
+            '/api/partie/vote',  # Permettre de voter
+            '/api/partie/debat/passer',  # Permettre de passer son tour
+            '/api/partie/nuit',  # Permettre les actions de nuit
+            '/debug/tokens/',  # Permettre d'afficher les compteurs de tokens
+        ]
+        
+        # Si la requête est dans les routes exclues, ne pas appliquer les limites
+        if any(request.path.startswith(path) for path in excluded_paths):
             # Créer une session si elle n'existe pas (pour stocker l'IP)
             if not request.session.session_key:
                 request.session.create()
@@ -37,7 +48,7 @@ class TokenLimitMiddleware:
             cache.set(f"session:{session_id}:ip", ip, timeout=86400)  # 24h
             import logging
             logger = logging.getLogger(__name__)
-            logger.debug(f"DEBUG middleware: /debug/tokens/ - session_id={session_id}, ip={ip}")
+            logger.debug(f"DEBUG middleware: Excluded path {request.path} - session_id={session_id}, ip={ip}")
             return self.get_response(request)
 
         # Créer une session si elle n'existe pas
@@ -121,6 +132,17 @@ class TokenLimitMiddleware:
                 request,
                 "game/error.html",
                 {"error": f"Limite quotidienne de {settings.AI_MAX_TOKENS_PER_IP_DAILY} tokens par IP atteinte. Réessayez demain."},
+                status=429,
+            )
+
+        # --- Budget global/jour ---
+        global_daily_tokens_key = f"global:{today}:tokens"
+        global_daily_tokens = cache.get(global_daily_tokens_key, 0)
+        if global_daily_tokens >= settings.AI_MAX_TOKENS_PER_DAY:
+            return render(
+                request,
+                "game/error.html",
+                {"error": f"Budget global quotidien de {settings.AI_MAX_TOKENS_PER_DAY} tokens atteint. Réessayez demain."},
                 status=429,
             )
 
