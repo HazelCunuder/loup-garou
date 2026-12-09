@@ -109,7 +109,7 @@ def new_game_view(request):
             status=429,
         )
     
-    active_games = cache.get(f"session:{session_id}:active_games", [])
+    active_games = json.loads(cache.get(f"session:{session_id}:active_games", "[]"))
     if len(active_games) >= settings.AI_MAX_CONCURRENT_GAMES_PER_SESSION:
         return _start_page(
             request,
@@ -125,9 +125,10 @@ def new_game_view(request):
         return _start_page(request, error=str(error), name=name, status=400)
     
     # Mettre à jour les compteurs de session
-    cache.incrby(f"session:{session_id}:games_count", 1)
+    current_games_count = cache.get(f"session:{session_id}:games_count", 0)
+    cache.set(f"session:{session_id}:games_count", current_games_count + 1)
     active_games.append(str(game.pk))
-    cache.set(f"session:{session_id}:active_games", active_games)
+    cache.set(f"session:{session_id}:active_games", json.dumps(active_games))
     
     request.session[SESSION_GAME_KEY] = str(game.pk)
     return redirect("game:village")
@@ -141,10 +142,10 @@ def leave_game_view(request):
     
     # Mettre à jour les compteurs de session
     if game_id:
-        active_games = cache.get(f"session:{session_id}:active_games", [])
+        active_games = json.loads(cache.get(f"session:{session_id}:active_games", "[]"))
         if str(game_id) in active_games:
             active_games.remove(str(game_id))
-            cache.set(f"session:{session_id}:active_games", active_games)
+            cache.set(f"session:{session_id}:active_games", json.dumps(active_games))
     
     request.session.pop(SESSION_GAME_KEY, None)
     return redirect("game:village")

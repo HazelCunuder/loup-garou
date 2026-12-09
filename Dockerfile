@@ -21,7 +21,7 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # Fichiers statiques versionnés et compressés, rassemblés une fois pour
 # toutes au build. La clé factice ne sert qu'à charger les réglages.
 ENV DEBUG=0 STATIC_MANIFEST=1
-RUN SECRET_KEY=collectstatic-build-only python manage.py collectstatic --noinput \
+RUN SECRET_KEY=collectstatic-build-only DEBUG=1 python manage.py collectstatic --noinput \
     && useradd --create-home --uid 1000 loupgarou \
     && chown -R loupgarou /app
 

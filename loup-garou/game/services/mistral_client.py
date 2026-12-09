@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -429,6 +430,13 @@ class MistralGameClient:
         # Mettre à jour les compteurs de session après un appel réussi
         if session_id and status == CallStatus.OK:
             total_tokens = prompt_tokens + completion_tokens
-            cache.incrby(f"session:{session_id}:tokens", total_tokens)
+            current_tokens = cache.get(f"session:{session_id}:tokens", 0)
+            cache.set(f"session:{session_id}:tokens", current_tokens + total_tokens)
+
+            # Mettre à jour le compteur global par jour
+            today = date.today().isoformat()
+            global_tokens_key = f"global:{today}:tokens"
+            current_global_tokens = cache.get(global_tokens_key, 0)
+            cache.set(global_tokens_key, current_global_tokens + total_tokens)
 
         return result

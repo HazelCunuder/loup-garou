@@ -1,15 +1,18 @@
 """
-Middleware pour limiter l'utilisation des tokens Mistral par session.
+Middleware pour limiter l'utilisation des tokens Mistral par session et globalement.
 
 Ce middleware vérifie que chaque session respecte les limites suivantes :
 - AI_MAX_TOKENS_PER_SESSION : Tokens maximaux par session.
 - AI_MAX_GAMES_PER_SESSION : Nombre maximal de parties par session.
 - AI_MAX_CONCURRENT_GAMES_PER_SESSION : Nombre maximal de parties simultanées par session.
+- AI_MAX_TOKENS_GLOBAL_DAILY : Tokens maximaux par jour pour toute l'application.
 """
 
 from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
+import datetime
+import json
 
 
 class SessionTokenLimitMiddleware:
@@ -22,7 +25,7 @@ class SessionTokenLimitMiddleware:
 
     def __call__(self, request):
         # Ignorer les requêtes non liées aux parties (ex: admin, static files)
-        if not request.path.startswith('/game/') and not request.path.startswith('/'):
+        if not request.path.startswith('/game/'):
             return self.get_response(request)
 
         # Créer une session si elle n'existe pas
@@ -32,9 +35,9 @@ class SessionTokenLimitMiddleware:
         session_id = request.session.session_key
 
         # Vérifier et nettoyer les parties actives terminées
-        active_games = cache.get(f"session:{session_id}:active_games", [])
+        import json
+        active_games = json.loads(cache.get(f"session:{session_id}:active_games", "[]"))
         from game.models import Game
-        from game.engine.state_machine import GameStatus
         
         # Filtrer les parties actives qui sont toujours en cours
         valid_active_games = []
@@ -47,7 +50,7 @@ class SessionTokenLimitMiddleware:
                 pass  # La partie a été supprimée
         
         if valid_active_games != active_games:
-            cache.set(f"session:{session_id}:active_games", valid_active_games)
+            cache.set(f"session:{session_id}:active_games", json.dumps(valid_active_games))
             active_games = valid_active_games
 
         # Vérifier le nombre de parties par session
@@ -80,6 +83,19 @@ class SessionTokenLimitMiddleware:
                               "Veuillez fermer votre navigateur et réessayer."
                 },
                 status=429,
+            )
+
+        # Vérifier la limite globale par jour
+        today = datetime.date.today().isoformat()
+        global_tokens_key = f"global:{today}:tokens"
+        global_tokens = cache.get(global_tokens_key, 0)
+        if global_tokens >= settings.AI_MAX_TOKENS_GLOBAL_DAILY:
+            return JsonResponse(
+                {
+                    "error": f"Limite globale quotidienne de {settings.AI_MAX_TOKENS_GLOBAL_DAILY} tokens atteinte. "
+                              "Réessayez demain."
+                },
+                status=503,  # Service Unavailable
             )
 
         # Ajouter les compteurs à la requête pour utilisation dans les vues
