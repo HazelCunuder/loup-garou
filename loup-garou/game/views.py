@@ -343,6 +343,10 @@ def debug_token_counters(request):
             "address": ip,
             "daily_tokens_used": cache.get(f"ip:{ip}:{today}:tokens", 0),
             "daily_limit": settings.AI_MAX_TOKENS_PER_IP_DAILY,
+        },
+        "global": {
+            "daily_tokens_used": cache.get(f"global:{today}:tokens", 0),
+            "daily_limit": settings.AI_MAX_TOKENS_PER_DAY,
         }
     }
     return JsonResponse(data)
