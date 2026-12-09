@@ -109,7 +109,7 @@ MIDDLEWARE = [
     # Sert les fichiers statiques sous gunicorn (image Docker), sans nginx.
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
-    'loupgarou.middleware.SessionTokenLimitMiddleware',  # Limite les tokens par session
+    'loupgarou.middleware.TokenLimitMiddleware',  # Limite les tokens par session, IP, et globalement
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
