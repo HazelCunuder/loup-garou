@@ -439,7 +439,6 @@ class MistralGameClient:
             
             # Si ip n'est pas fourni, essayer de le récupérer depuis le cache via session_id
             if not ip and session_id:
-                from django.core.cache import cache
                 ip = cache.get(f"session:{session_id}:ip", 'unknown')
             
             if not ip:
