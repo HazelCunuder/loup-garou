@@ -7,7 +7,8 @@ services:
     environment:
       POSTGRES_DB: loupgarou
       POSTGRES_USER: loupgarou
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-loupgarou}
+      # Obligatoire : à définir dans .env (voir .env.example), aucun mot de passe par défaut.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +23,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://loupgarou:${POSTGRES_PASSWORD:-loupgarou}@db:5432/loupgarou
+      DATABASE_URL: postgresql://loupgarou:${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}@db:5432/loupgarou
       DEBUG: "0"
       # Obligatoire avec DEBUG=0 : à définir dans .env (voir .env.example).
       SECRET_KEY: ${SECRET_KEY:?Définissez SECRET_KEY dans .env}
