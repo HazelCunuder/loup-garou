@@ -27,7 +27,8 @@ RUN apt-get update && apt-get install -y cron && rm -rf /var/lib/apt/lists/*
 ENV DEBUG=0 STATIC_MANIFEST=1
 RUN SECRET_KEY=collectstatic-build-only DEBUG=1 python manage.py collectstatic --noinput \
     && useradd --create-home --uid 1000 loupgarou \
-    && chown -R loupgarou /app
+    && chown -R loupgarou /app \
+    && mkdir -p /app/logs && chown loupgarou:loupgarou /app/logs
 
 USER loupgarou
 EXPOSE 8000
