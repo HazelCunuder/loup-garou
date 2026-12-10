@@ -109,6 +109,7 @@ MIDDLEWARE = [
     # Sert les fichiers statiques sous gunicorn (image Docker), sans nginx.
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'loupgarou.middleware.TokenLimitMiddleware',  # Limite les tokens par session, IP, et globalement
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -219,6 +220,23 @@ STORAGES = {
 }
 
 
+# Configuration du cache avec Redis (pour persister les compteurs de tokens)
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': os.getenv('REDIS_URL', 'redis://redis:6379/0'),
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+        },
+        'KEY_PREFIX': 'loupgarou',
+    }
+}
+
+# Utiliser le cache Redis pour les sessions (pour persister les sessions entre les redémarrages)
+SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+SESSION_CACHE_ALIAS = 'default'
+
+
 # Orchestrateur des agents IA (game/ai/orchestrator.py)
 # Désactivé pendant `manage.py test` : les tests qui en ont besoin l'activent
 # explicitement, en mode synchrone et sans réseau.
@@ -230,15 +248,34 @@ AI_RUN_INLINE = False
 AI_PACING = 0.8
 # Silence minimum avant une nouvelle salve de débat (secondes).
 AI_DEBATE_GAP = 5.0
+
+# --- Limites de tokens Mistral ---
+# Par session (pour éviter les abus par navigateur)
+AI_MAX_TOKENS_PER_SESSION = 50000  # 50k tokens/session
+# Par IP/jour (pour éviter les abus par utilisateur)
+AI_MAX_TOKENS_PER_IP_DAILY = 10_000_000  # 10M tokens/IP/jour
+# Budget global/jour (pour éviter les coûts imprévus)
+AI_MAX_TOKENS_PER_DAY = 100_000_000  # 100M tokens/jour
+# Parties simultanées par session (1 = pas de simultané)
+AI_MAX_CONCURRENT_GAMES_PER_SESSION = 1
 # Nombre maximal de messages IA spontanés par débat (hors réponses à l'humain).
 AI_DEBATE_MAX_MESSAGES = 16
 # Appels Mistral simultanés au maximum (limites de débit de l'offre gratuite).
 AI_MAX_CONCURRENT_CALLS = 2
-# Garde-fou : tokens Mistral (entrée + sortie) au plus par partie. Au-delà, les
-# IA jouent en repli procédural et les salves spontanées du débat s'arrêtent.
-# Une partie ordinaire en consomme environ 100 000 à 150 000 (~1 400 par appel) ;
-# 0 = sans limite.
-AI_MAX_TOKENS_PER_GAME = int(os.getenv('AI_MAX_TOKENS_PER_GAME', '300000'))
+# Limites par session pour contrôler les coûts Mistral (valeurs pour les tests)
+# Tokens maximaux par session (entrée + sortie). Une session = un navigateur ouvert.
+# Valeur par défaut : 10 tokens (pour les tests) ou 50 000 tokens (~0,50€ avec mistral-8b à 0,01€/1k tokens).
+AI_MAX_TOKENS_PER_SESSION = int(os.getenv('AI_MAX_TOKENS_PER_SESSION', '10'))
+
+# Nombre maximal de parties par session.
+AI_MAX_GAMES_PER_SESSION = int(os.getenv('AI_MAX_GAMES_PER_SESSION', '10'))
+
+# Nombre maximal de parties simultanées par session (1 = pas de parties simultanées).
+AI_MAX_CONCURRENT_GAMES_PER_SESSION = int(os.getenv('AI_MAX_CONCURRENT_GAMES_PER_SESSION', '1'))
+
+# Limites par IP/utilisateur pour contrôler les coûts Mistral (valeurs pour les tests)
+# Tokens maximaux par IP et par jour.
+AI_MAX_TOKENS_PER_IP_DAILY = int(os.getenv('AI_MAX_TOKENS_PER_IP_DAILY', '100'))
 
 
 # Données personnelles (RGPD) — affichées sur la page Confidentialité.
@@ -269,6 +306,8 @@ LOGGING = {
     'root': {'handlers': ['console'], 'level': 'WARNING'},
     'loggers': {
         'game': {'handlers': ['console'], 'level': os.getenv('GAME_LOG_LEVEL', 'WARNING' if TESTING else 'INFO'), 'propagate': False},
+        'game.ai.decisions': {'handlers': ['console'], 'level': 'DEBUG', 'propagate': False},
+        'game.services.mistral_client': {'handlers': ['console'], 'level': 'DEBUG', 'propagate': False},
     },
 }
 
