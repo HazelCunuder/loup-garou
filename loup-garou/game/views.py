@@ -2,6 +2,7 @@ import json
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
@@ -19,6 +20,7 @@ from game.engine import (
     submit_witch_decision,
     submit_wolf_target,
 )
+from game.validators import validate_message_text, validate_player_name
 from game.models import Channel, Game
 from game.presenters import ROLE_BY_KEY, board_context, status_phase
 from game.services.game_loop import tick, typing_players, wake_agents
@@ -92,6 +94,13 @@ def village_view(request):
 def new_game_view(request):
     """Lance une partie : rôles tirés au hasard (``role`` forcé en DEBUG)."""
     name = request.POST.get("name", "")
+    
+    # Valider le nom du joueur
+    try:
+        name = validate_player_name(name)
+    except ValidationError as e:
+        return _start_page(request, error=str(e), name=name, status=400)
+    
     human_role = None
     if settings.DEBUG:
         human_role = ROLE_BY_KEY.get(request.POST.get("role", ""))
@@ -267,6 +276,13 @@ def message_view(request, game, human):
     text = body.get("text")
     if not isinstance(text, str):
         raise InvalidAction("Le message doit être un texte.")
+    
+    # Valider le message pour éviter les injections de prompt et les attaques DoS
+    try:
+        text = validate_message_text(text)
+    except ValidationError as e:
+        raise InvalidAction(str(e))
+    
     message = submit_message(game, human, text, channel)
     return JsonResponse({"ok": True, "message_id": message.pk})
 

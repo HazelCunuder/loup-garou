@@ -12,10 +12,12 @@ import httpx
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 
 from AI_log.models import AICallLog, CallStatus, CallType
 from game.ai.personas import FallbackKind, get_persona
 from game.models import Game, Player
+from game.validators import validate_message_text
 
 
 DEFAULT_MODEL = "ministral-3b-2512"
@@ -64,10 +66,31 @@ def _object_without_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, An
 
 
 def escape_human_message(message: str) -> str:
-    """Escape angle brackets before any human-provided text reaches Mistral."""
+    """Escape angle brackets and validate human-provided text before it reaches Mistral.
+    
+    Args:
+        message: The human-provided message to escape and validate.
+        
+    Returns:
+        str: The escaped and validated message.
+        
+    Raises:
+        TypeError: If the message is not a string.
+        ValidationError: If the message contains forbidden patterns or is too long.
+    """
     if not isinstance(message, str):
         raise TypeError("Le message humain doit être une chaîne de caractères.")
-    return message.replace("<", "&lt;").replace(">", "&gt;")
+    
+    # Valider le message (longueur, motifs suspects, etc.)
+    try:
+        validate_message_text(message)
+    except ValidationError as e:
+        raise ValidationError(f"Message invalide : {e}")
+    
+    # Échapper les balises HTML/XML
+    escaped_message = message.replace("<", "&lt;").replace(">", "&gt;")
+    
+    return escaped_message
 
 
 # .env à la racine du dépôt (au-dessus du projet Django).
