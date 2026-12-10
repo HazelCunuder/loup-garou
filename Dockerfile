@@ -17,6 +17,10 @@ RUN pip install -r requirements.txt
 
 COPY loup-garou/ ./
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/ /app/scripts/
+
+# Installer cron pour la purge automatique des parties expirées (RGPD)
+RUN apt-get update && apt-get install -y cron && rm -rf /var/lib/apt/lists/*
 
 # Fichiers statiques versionnés et compressés, rassemblés une fois pour
 # toutes au build. La clé factice ne sert qu'à charger les réglages.
