@@ -7,11 +7,20 @@ services:
     environment:
       POSTGRES_DB: loupgarou
       POSTGRES_USER: loupgarou
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-loupgarou}
+      # Obligatoire : à définir dans .env (voir .env.example), aucun mot de passe par défaut.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U loupgarou -d loupgarou"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -22,8 +31,9 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://loupgarou:${POSTGRES_PASSWORD:-loupgarou}@db:5432/loupgarou
-      DEBUG: "0"
+      DATABASE_URL: postgresql://loupgarou:${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}@db:5432/loupgarou
+      # Production par défaut ; DEBUG=1 docker compose up -d pour le mode debug.
+      DEBUG: ${DEBUG:-0}
       # Obligatoire avec DEBUG=0 : à définir dans .env (voir .env.example).
       SECRET_KEY: ${SECRET_KEY:?Définissez SECRET_KEY dans .env}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
@@ -34,6 +44,8 @@ services:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
 

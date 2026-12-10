@@ -5,6 +5,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from game.validators import validate_player_name
+
 
 class Phase(models.TextChoices):
     """Phases du cycle de jeu, dans l'ordre où la state machine les parcourt."""
@@ -123,7 +125,7 @@ class DeathCause(models.TextChoices):
 class Player(models.Model):
     game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="players")
     seat = models.PositiveSmallIntegerField()
-    name = models.CharField(max_length=32)
+    name = models.CharField(max_length=32, validators=[validate_player_name])
     is_human = models.BooleanField(default=False)
     role = models.CharField(max_length=16, choices=Role.choices)
     # Null pour l'humain, obligatoire pour une IA.

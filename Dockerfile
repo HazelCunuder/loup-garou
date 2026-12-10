@@ -17,13 +17,18 @@ RUN pip install -r requirements.txt
 
 COPY loup-garou/ ./
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/ /app/scripts/
+
+# Installer cron pour la purge automatique des parties expirées (RGPD)
+RUN apt-get update && apt-get install -y cron && rm -rf /var/lib/apt/lists/*
 
 # Fichiers statiques versionnés et compressés, rassemblés une fois pour
 # toutes au build. La clé factice ne sert qu'à charger les réglages.
 ENV DEBUG=0 STATIC_MANIFEST=1
-RUN SECRET_KEY=collectstatic-build-only python manage.py collectstatic --noinput \
+RUN SECRET_KEY=collectstatic-build-only DEBUG=1 python manage.py collectstatic --noinput \
     && useradd --create-home --uid 1000 loupgarou \
-    && chown -R loupgarou /app
+    && chown -R loupgarou /app \
+    && mkdir -p /app/logs && chown loupgarou:loupgarou /app/logs
 
 USER loupgarou
 EXPOSE 8000

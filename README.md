@@ -60,10 +60,16 @@ Dépendances (`requirements.txt`) : `Django 6.1`, `mistralai`, `httpx`, `python-
 
 ```bash
 cp .env.example .env
-# Dans .env : MISTRAL_API_KEY, MISTRAL_MODEL et une SECRET_KEY
+# Dans .env : MISTRAL_API_KEY, MISTRAL_MODEL, une SECRET_KEY et un POSTGRES_PASSWORD
 #   python -c "import secrets; print(secrets.token_urlsafe(50))"
 docker compose up --build
 ```
+
+> 🔒 Aucun mot de passe de base n'est fourni par défaut : `POSTGRES_PASSWORD`
+> est obligatoire. Si votre volume `pgdata` a été créé avec l'ancien mot de
+> passe par défaut (`loupgarou`), mettez `POSTGRES_PASSWORD=loupgarou` dans
+> `.env` le temps de changer le mot de passe, ou repartez d'une base vide avec
+> `docker compose down -v`.
 
 Puis ouvrir **http://localhost:8000/**. Le conteneur `web` crée la base si
 besoin, applique les migrations, purge les parties expirées (RGPD), puis lance
@@ -117,7 +123,9 @@ pip install -r requirements.txt
 # 3. Configurer la clé Mistral et la base
 cp .env.example .env
 # puis éditer .env : MISTRAL_API_KEY, et DB_USER / DB_PASSWORD / DB_HOST /
-# DB_PORT / DB_NAME (ou DATABASE_URL) pour votre PostgreSQL
+# DB_PORT / DB_NAME (ou DATABASE_URL) pour votre PostgreSQL.
+# Gardez DEBUG=1 en local : sans lui, le site démarre en mode production
+# (SECRET_KEY obligatoire, hôtes limités à localhost).
 
 # 4. Créer la base de données (créée automatiquement si elle n'existe pas)
 cd loup-garou
@@ -137,12 +145,18 @@ dans l'environnement restent prioritaires. Toutes sont décrites dans
 |---|---|
 | `MISTRAL_API_KEY` | Clé API Mistral (obligatoire pour des IA « vivantes ») |
 | `MISTRAL_MODEL` | Modèle utilisé (défaut : `ministral-3b-2512`, voir l'encadré plus haut) |
-| `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` |
-| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire avec `DEBUG=0`) et mode debug (`1` par défaut) |
-| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
+| `DATABASE_URL` | Base complète (`postgresql://…`) ; sinon `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` (pas de mot de passe par défaut ; `DB_PASSWORD` obligatoire avec `DEBUG=0`) |
+| `SECRET_KEY`, `DEBUG` | Clé secrète (obligatoire hors mode debug, clés `django-insecure-…` refusées avec `DEBUG=0`) et mode debug : **désactivé par défaut**, seul `DEBUG=1` l'active |
+| `ALLOWED_HOSTS` | Hôtes acceptés (défaut : `localhost,127.0.0.1`) ; en ligne, le domaine du site |
+| `CSRF_TRUSTED_ORIGINS`, `SECURE_COOKIES`, `BEHIND_HTTPS_PROXY` | Mise en ligne derrière HTTPS |
 | `AI_MAX_TOKENS_PER_GAME` | Plafond de tokens Mistral par partie (défaut 300 000, `0` = sans limite) |
 | `GAME_RETENTION_DAYS` | Conservation des parties en jours (défaut 30, RGPD) |
 | `PRIVACY_CONTROLLER`, `PRIVACY_CONTACT`, `PRIVACY_HOSTING` | Mentions de la page Confidentialité |
+
+> ⚠️ **Clé compromise** : l'ancienne `SECRET_KEY` (`django-insecure-wg61x…`) est
+> restée dans l'historique git (commits `78d3f34` → `7d6b737`). Elle est
+> publique : ne la réutilisez jamais. Avec `DEBUG=0`, toute clé
+> `django-insecure-…` est refusée au démarrage.
 
 ### Après un `git pull`
 

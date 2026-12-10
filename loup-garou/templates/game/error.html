@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Erreur — Le Loup-Garou de Thiercelieux{% endblock %}
+
+{% block content %}
+<main class="flex flex-1 items-center justify-center px-4 py-10">
+  <section class="parchment w-full max-w-md px-8 py-10 text-center">
+    <p class="font-display text-[13px] uppercase tracking-[0.28em] text-ink-soft">Erreur</p>
+    <h1 class="mt-2 font-gothic text-4xl text-blood">Limite atteinte</h1>
+    <div class="gold-rule my-5"></div>
+    
+    {% if error %}
+      <p class="mt-5 rounded-sm border border-blood/40 bg-blood/10 px-3 py-2 text-[16px] text-blood" role="alert">
+        {{ error }}
+      </p>
+    {% else %}
+      <p class="mt-5 rounded-sm border border-blood/40 bg-blood/10 px-3 py-2 text-[16px] text-blood" role="alert">
+        Une erreur est survenue. Veuillez réessayer plus tard.
+      </p>
+    {% endif %}
+
+    {% if redirect_url %}
+      <a 
+        href="{{ redirect_url }}" 
+        class="mt-6 inline-block rounded-sm border border-gold-dark bg-gold-dark/10 px-6 py-2 text-[15px] font-display uppercase tracking-[0.16em] text-gold-dark hover:bg-gold-dark/20 transition-colors"
+      >
+        Retour à la partie
+      </a>
+    {% else %}
+      <a 
+        href="{% url 'game:village' %}" 
+        class="mt-6 inline-block rounded-sm border border-gold-dark bg-gold-dark/10 px-6 py-2 text-[15px] font-display uppercase tracking-[0.16em] text-gold-dark hover:bg-gold-dark/20 transition-colors"
+      >
+        Retour à l'accueil
+      </a>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

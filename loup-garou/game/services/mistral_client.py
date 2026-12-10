@@ -4,15 +4,20 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import httpx
 from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
 
 from AI_log.models import AICallLog, CallStatus, CallType
 from game.ai.personas import FallbackKind, get_persona
 from game.models import Game, Player
+from game.validators import validate_message_text
 
 
 DEFAULT_MODEL = "ministral-3b-2512"
@@ -61,10 +66,31 @@ def _object_without_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, An
 
 
 def escape_human_message(message: str) -> str:
-    """Escape angle brackets before any human-provided text reaches Mistral."""
+    """Escape angle brackets and validate human-provided text before it reaches Mistral.
+    
+    Args:
+        message: The human-provided message to escape and validate.
+        
+    Returns:
+        str: The escaped and validated message.
+        
+    Raises:
+        TypeError: If the message is not a string.
+        ValidationError: If the message contains forbidden patterns or is too long.
+    """
     if not isinstance(message, str):
         raise TypeError("Le message humain doit être une chaîne de caractères.")
-    return message.replace("<", "&lt;").replace(">", "&gt;")
+    
+    # Valider le message (longueur, motifs suspects, etc.)
+    try:
+        validate_message_text(message)
+    except ValidationError as e:
+        raise ValidationError(f"Message invalide : {e}")
+    
+    # Échapper les balises HTML/XML
+    escaped_message = message.replace("<", "&lt;").replace(">", "&gt;")
+    
+    return escaped_message
 
 
 # .env à la racine du dépôt (au-dessus du projet Django).
@@ -259,11 +285,17 @@ class MistralGameClient:
         game: Game,
         player: Player,
         call_type: CallType,
+        session_id: str | None = None,
+        ip: str | None = None,
     ) -> dict[str, str]:
         """Return a model response or persona fallback, and always log the call."""
         escaped_message = escape_human_message(human_message)
         normalized_call_type = CallType(call_type)
         self._check_ai_player(game, player)
+
+        # Récupérer le session_id depuis le modèle Game si non fourni
+        if session_id is None:
+            session_id = game.session_key
 
         persona = get_persona(player.personality)
         messages = [
@@ -279,6 +311,8 @@ class MistralGameClient:
             game=game,
             player=player,
             call_type=normalized_call_type,
+            session_id=session_id,
+            ip=ip,
         )
         if result is None:
             return self._fallback(persona, normalized_call_type)
@@ -293,6 +327,8 @@ class MistralGameClient:
         instructions: str,
         context: str,
         validator: Callable[[dict[str, str]], Any] | None = None,
+        session_id: str | None = None,
+        ip: str | None = None,
     ) -> Any:
         """Appel d'un agent en jeu : renvoie la réponse validée, ou None en cas d'échec.
 
@@ -307,6 +343,11 @@ class MistralGameClient:
         """
         normalized_call_type = CallType(call_type)
         self._check_ai_player(game, player)
+        
+        # Récupérer le session_id depuis le modèle Game si non fourni
+        if session_id is None:
+            session_id = game.session_key
+        
         persona = get_persona(player.personality)
         messages = [
             {
@@ -322,6 +363,8 @@ class MistralGameClient:
             player=player,
             call_type=normalized_call_type,
             validator=validator,
+            session_id=session_id,
+            ip=ip,
         )
 
     async def _complete(
@@ -333,6 +376,8 @@ class MistralGameClient:
         player: Player,
         call_type: CallType,
         validator: Callable[[dict[str, str]], Any] | None = None,
+        session_id: str | None = None,
+        ip: str | None = None,
     ) -> Any:
         """Appelle Mistral, valide, journalise toujours ; renvoie None en cas d'échec."""
         started_at = time.monotonic()
@@ -343,6 +388,30 @@ class MistralGameClient:
         raw_output = ""
         result = None
         response = None
+
+        # Vérifier les limites par session avant l'appel à Mistral
+        if session_id:
+            tokens_used = cache.get(f"session:{session_id}:tokens", 0)
+            estimated_tokens = len(messages) * 1000  # Estimation approximative
+            if tokens_used + estimated_tokens > settings.AI_MAX_TOKENS_PER_SESSION:
+                status = CallStatus.ERROR
+                error_message = f"Limite de {settings.AI_MAX_TOKENS_PER_SESSION} tokens par session atteinte."
+                latency_ms = int((time.monotonic() - started_at) * 1000)
+                await self._record_call(
+                    game_id=game.pk,
+                    player_id=player.pk,
+                    day_number=game.day_number,
+                    phase=game.phase,
+                    call_type=call_type,
+                    model_name=self.model,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=latency_ms,
+                    status=status,
+                    error_message=error_message,
+                    raw_output="",
+                )
+                return None
 
         try:
             response = await asyncio.wait_for(
@@ -385,4 +454,41 @@ class MistralGameClient:
             error_message=error_message,
             raw_output=raw_output,
         )
+
+        # Mettre à jour les compteurs après un appel réussi
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug(f"DEBUG _complete: session_id={session_id}, status={status}, ip={ip}, prompt_tokens={prompt_tokens}, completion_tokens={completion_tokens}")
+        
+        if session_id and status == CallStatus.OK:
+            total_tokens = prompt_tokens + completion_tokens
+            today = date.today().isoformat()
+            
+            # Si ip n'est pas fourni, essayer de le récupérer depuis le cache via session_id
+            if not ip and session_id:
+                ip = cache.get(f"session:{session_id}:ip", 'unknown')
+                logger.debug(f"DEBUG _complete: ip recovered from cache={ip}")
+            
+            if not ip:
+                ip = 'unknown'
+            
+            logger.debug(f"DEBUG _complete: Updating counters - session_id={session_id}, ip={ip}, total_tokens={total_tokens}")
+
+            # Mettre à jour le compteur par session
+            current_session_tokens = cache.get(f"session:{session_id}:tokens", 0)
+            cache.set(f"session:{session_id}:tokens", current_session_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: session tokens updated - old={current_session_tokens}, new={current_session_tokens + total_tokens}")
+
+            # Mettre à jour le compteur par IP/jour
+            ip_daily_tokens_key = f"ip:{ip}:{today}:tokens"
+            current_ip_daily_tokens = cache.get(ip_daily_tokens_key, 0)
+            cache.set(ip_daily_tokens_key, current_ip_daily_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: IP daily tokens updated - old={current_ip_daily_tokens}, new={current_ip_daily_tokens + total_tokens}")
+
+            # Mettre à jour le budget global/jour
+            global_daily_tokens_key = f"global:{today}:tokens"
+            current_global_daily_tokens = cache.get(global_daily_tokens_key, 0)
+            cache.set(global_daily_tokens_key, current_global_daily_tokens + total_tokens)
+            logger.debug(f"DEBUG _complete: Global daily tokens updated - old={current_global_daily_tokens}, new={current_global_daily_tokens + total_tokens}")
+
         return result
