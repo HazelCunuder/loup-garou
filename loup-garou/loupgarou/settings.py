@@ -42,7 +42,7 @@ TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 # production. En développement, DEBUG=1 vient du .env (voir .env.example).
 # En mode DEBUG, une erreur affiche des données de la partie dans la page :
 # à proscrire en ligne (sécurité RGPD, art. 32).
-DEBUG = os.getenv('DEBUG', '0').strip() == '1'
+DEBUG = os.getenv('DEBUG', '0') == '1'
 
 # Sans SECRET_KEY : refus en production (elle signe les cookies de session) ;
 # en développement et en test, clé aléatoire propre à ce démarrage (les
