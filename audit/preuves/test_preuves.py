@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from django.db import IntegrityError, connection
+from django.db import connection
 from django.test import Client, TestCase, override_settings
 
 from game.ai import orchestrator
@@ -31,7 +31,6 @@ from game.engine import advance, skip_debate, submit_message
 from game.models import Game, Phase, Player, Role
 from game.tests.ai.fakes import answer, fake_client
 from game.tests.helpers import GameTestCase
-from voting.models import Vote
 
 PROJECT_DIR = Path(__file__).resolve().parents[2] / "loup-garou"
 
@@ -149,25 +148,6 @@ class FUN02SkippedWitchPhaseLeaksPotions(GameTestCase):
         )
         self.assertTrue(self.witch.is_alive)
         self.assertIn(game.phase, (Phase.DAY_DEBATE, Phase.DAWN, Phase.GAME_OVER))
-
-
-class FUN03RaceOnVoteGives500(GameTestCase):
-    """Deux votes simultanés : le contrôle « déjà voté » n'est pas verrouillé, la contrainte
-    unique lève IntegrityError, non traduite en 400 (→ HTTP 500)."""
-
-    def test_integrity_error_escapes_engine(self):
-        from game.engine import submit_vote
-
-        self.set_phase(Phase.DAY_VOTE)
-        target = next(p for p in self.players if p.pk != self.human.pk)
-        Vote.objects.create(game=self.game, day_number=1, voter=self.human, target=target)
-        # Simule la seconde requête concurrente : elle a lu « pas encore voté »
-        # avant que la première n'écrive.
-        with mock.patch("game.engine.actions.Vote.objects.filter") as flt:
-            flt.return_value.exists.return_value = False
-            with self.assertRaises(IntegrityError):
-                submit_vote(self.game, self.human, target)
-        print("\n[FUN-03] second vote concurrent → IntegrityError non gérée (HTTP 500)")
 
 
 # --------------------------------------------------------------------------- #

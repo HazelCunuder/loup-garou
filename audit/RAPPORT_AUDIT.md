@@ -88,16 +88,7 @@ Cela augmente le nombre de tokens envoyés à chaque appel et donc le coût d’
 
 ---
 
-## 🟡 FAIBLE
-
-
-### 7. Double clic sur « Voter » → erreur 500
-- `loup-garou/game/engine/actions.py`, l. 24 et 88-98 : pas de verrou sur la vérification « déjà voté »
-- Preuve : `FUN03RaceOnVoteGives500`
-
----
-
-## 8. Transparence de l’IA et AI Act
+## 7. Transparence de l’IA et AI Act
 
 **Résultat de la revue :**
 

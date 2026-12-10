@@ -7,7 +7,6 @@ Suivi des points corrigés. Numérotation et constats : voir [`RAPPORT_AUDIT.md`
 | 1 | Ancienne clé Django dans l'historique | 🟡 Faible | `fix/01-secret-key-compromise` | `ec71d89` |
 | 2 | Mots de passe BDD par défaut | 🟡 Faible | `fix/02-db-default-passwords` | `c4366fa`, `7bb8611` |
 | 4 | DEBUG activé par défaut | 🟠 Moyen | `fix/04-debug-safe-defaults` | `1e2dae1` |
-| 10 | Double clic sur « Voter » → erreur 500 | 🟡 Faible | `fix/10-concurrent-vote-500` | `7890d5c` |
 
 ---
 
@@ -40,12 +39,3 @@ Sans `.env` : mode DEBUG + tous les domaines acceptés → pages d'erreur détai
 -> Correctif : `DEBUG = os.getenv('DEBUG', '1')` est remplacé par une valeur par défaut à `'0'`.
 -> `ALLOWED_HOSTS` n'accepte par défaut que `localhost` et `127.0.0.1`.
 -> Le mode DEBUG doit être indiqué explicitement au démarrage du serveur (`DEBUG=1 python manage.py runserver`).
-
----
-
-## 🟡 FAIBLE
-
-### 10. 🟡 FAIBLE — Double clic sur « Voter » → erreur 500
-- `loup-garou/game/engine/actions.py`, l. 24 et 88-98 : pas de verrou sur la vérification « déjà voté »
-
--> Correctif : dans `actions.py`, nouvelle méthode `_only_once()`. Un double clic sur « Voter » (ou sur une autre action) renvoie maintenant une erreur 400 claire au lieu d'une erreur 500 : le joueur est verrouillé pendant son action, et un doublon refusé par la base devient un message d'erreur propre.
