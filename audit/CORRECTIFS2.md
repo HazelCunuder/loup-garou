@@ -1,4 +1,4 @@
-# 📋 Résumé des corrections apportées depuis hier
+# 📋 Résumé des corrections 
 
 ## 🎯 Objectifs principaux
 1. **Sécurité** : Limiter les coûts Mistral et empêcher les injections de prompt.
